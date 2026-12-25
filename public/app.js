@@ -81,8 +81,8 @@ function receive(m) {
     case 'lobby': leaving = false; if (!room) { drawLobby(m); show(); } return;
     case 'room': if (!leaving) enterRoom(m); return;
     case 'noroom': room = null; setHash(''); return show();
-    case 'chatlog': $('chat').replaceChildren(); m.log.forEach(addChat); return;
-    case 'chat': return addChat(m.msg);
+    case 'chatlog': $('chat').replaceChildren(); m.log.forEach((msg) => addChat(msg)); return;
+    case 'chat': return addChat(m.msg, true);
     case 'emote': return float(m);
     case 'error': return toast(m.msg);
   }
@@ -133,7 +133,8 @@ function exitRoom() {
 
 function show() {
   $('lobby').hidden = !!room;
-  $('room').hidden = !room;
+  $('room').hidden = $('leave').hidden = !room;
+  if (!room) { openChat(false); $('cup').close(); }
   if (!room) document.title = TITLE;
 }
 
@@ -204,6 +205,13 @@ const modeNote = () => {
 };
 for (const i of document.querySelectorAll('[name=laps]')) i.onchange = modeNote;
 document.querySelector('[name=cap]').oninput = modeNote;
+// Tóm tắt phần Tùy chỉnh khi đang gập lại
+const moreNote = () => {
+  const f = new FormData($('dlg-create').querySelector('form'));
+  $('more-note').textContent = `${f.get('size')} × ${f.get('size')}, ${f.get('rule') === 'block2' ? 'chặn hai đầu' : 'tự do'}, ${Number(f.get('timer')) ? `${f.get('timer')} giây` : 'không giới hạn giờ'}`;
+};
+$('dlg-create').querySelector('form').addEventListener('input', moreNote);
+moreNote();
 for (const i of document.querySelectorAll('[name=mode]')) i.onchange = modeNote;
 modeNote();
 
@@ -291,7 +299,7 @@ function enterRoom(m) {
   }
   if (moved) {
     autoZoom();
-    if (inGame() && !m.moves.length) startSound();
+    if (inGame() && !m.moves.length) { startSound(); $('cup').close(); }
   } else if (before) react(before);
   askBot();
 }
@@ -357,6 +365,8 @@ function drawRoom() {
   const joined = isJoined();
   drawBoard();
 
+  // Giải chưa có ván nào thì không có ghế để hiện
+  $('players').hidden = room.tour && status === 'waiting';
   $('players').replaceChildren(...[0, 1].map((i) => {
     const s = seats[i];
     const turn = status === 'playing' && room.turn === i;
@@ -393,7 +403,8 @@ function drawRoom() {
   document.title = myTurn() ? `Tới lượt bạn | ${TITLE}` : TITLE;
 
   const full = seats.every(Boolean);
-  $('rematch').hidden = group || !(status === 'over' && seat >= 0 && full);
+  const rematch = !group && status === 'over' && seat >= 0 && full;
+  $('rematch').hidden = !rematch || resultOn; // Bảng kết quả đã có nút này
   $('rematch').disabled = room.votes[seat] === true;
   $('rematch').textContent = room.votes[seat] ? 'Chờ đối thủ…' : 'Ván mới';
   $('sit').hidden = room.tour ? joined || room.phase !== 'open' : group ? joined : seat >= 0 || full;
@@ -403,10 +414,13 @@ function drawRoom() {
   $('undo').disabled = room.moves.length <= seat || room.undo !== null;
   $('ask').hidden = !(seat >= 0 && room.undo === 1 - seat);
 
-  $('wait').hidden = !(status === 'waiting' && joined && (!room.tour || room.phase === 'open'));
+  $('wait').hidden = !(status === 'waiting' && (room.tour ? room.phase === 'open' : joined));
   const host = room.host === me;
   $('wait-note').textContent = !room.tour ? 'Có người vào là ván bắt đầu ngay.'
-    : `Đã có ${room.joined}/${room.cap} người. ${host ? 'Đủ người thì tự bắt đầu.' : 'Đủ người hoặc chủ phòng bấm thì bắt đầu.'}`;
+    : host ? `Đủ ${room.cap} người thì tự bắt đầu.` : `Đủ ${room.cap} người hoặc chủ phòng bấm thì bắt đầu.`;
+  $('joiners').hidden = !room.tour;
+  if (room.tour) $('joiners').replaceChildren(...room.table.filter((p) => !p.gone).map((p) => el('li', { className: p.id === me ? 'mine' : '' },
+    el('b', { textContent: p.name }), p.id === room.host ? ' chủ phòng' : p.id === me ? ' bạn' : p.online ? '' : ' mất kết nối')));
   $('begin').hidden = !(room.tour && host && room.phase === 'open' && room.joined >= 2);
   $('room-code').textContent = $('wait-code').textContent = room.code;
   $('room-rule').textContent = [group && `${room.tour ? 'Giải' : 'Xoay vòng kiểu'} ${MODE[room.mode]}${room.laps ? ` ${room.laps} lượt` : ''}, ${room.boards >= 10 ? 'nhiều bàn nhất có thể' : `tối đa ${room.boards} bàn cùng lúc`}`, `${room.size} × ${room.size}`, room.block2 ? 'luật chặn hai đầu' : 'luật tự do', room.timer ? `${room.timer} giây mỗi nước` : 'không giới hạn giờ', room.private && 'phòng riêng'].filter(Boolean).join(', ');
@@ -418,7 +432,7 @@ function drawRoom() {
   drawCup();
   drawPodium(host);
   $('emotes').hidden = status === 'waiting';
-  drawResult(group);
+  drawResult(group, rematch);
   hint();
 }
 
@@ -440,7 +454,7 @@ function drawGames(group) {
 }
 
 function drawRanking(group) {
-  $('ranking').hidden = !group || room.mode === 'cup';
+  $('ranking').hidden = !group || room.mode === 'cup' || (room.tour && room.phase === 'open');
   if ($('ranking').hidden) return;
   const playing = new Map(room.games.filter((g) => g.status === 'playing').flatMap((g) => g.ids.map((id) => [id, g.no])));
   $('rows').replaceChildren(...room.table.map((p) => {
@@ -448,12 +462,11 @@ function drawRanking(group) {
     const who = el('td', {}, el('b', { textContent: p.name + (p.id === me ? ' (bạn)' : '') }));
     if (note) who.append(el('small', { textContent: note }));
     return el('tr', { className: `${p.id === me ? 'me-row' : ''}${p.gone ? ' gone' : ''}` },
-      el('td', { textContent: p.rank, className: p.rank === 1 && p.pts ? 'first' : '' }), who,
+      el('td', { textContent: p.rank, className: p.rank === 1 && p.pts ? `first${room.phase === 'done' ? ' crown' : ''}` : '' }), who,
       el('td', { textContent: `${p.win}-${p.draw}-${p.loss}` }), el('td', { textContent: p.pts }));
   }));
   const { progress } = room;
   $('up-next').textContent = room.tour && room.phase === 'done' ? `Đã đánh xong ${progress.total} ván.`
-    : room.tour && room.phase === 'open' ? `Đã có ${room.joined}/${room.cap} người.`
     : room.tour ? `Đã xong ${progress.done}/${progress.total} ván.${room.waiting.length ? ` Đang chờ: ${room.waiting.join(', ')}` : ''}`
     : room.status === 'waiting' ? 'Cần ít nhất hai người để bắt đầu.'
     : room.waiting.length ? `Đang chờ: ${room.waiting.join(', ')}` : 'Không ai phải chờ.';
@@ -496,7 +509,10 @@ function setZoom(z, from = center(), to = from) {
   $('zoom-out').disabled = z === 1;
   // Màn hình cảm ứng không có nút + và −, nên nút này đổi qua lại giữa hai mức
   $('zoom-fit').disabled = z === 1 && !coarse();
-  $('zoom-fit').textContent = z === 1 && coarse() ? 'Phóng to' : 'Vừa khung';
+  const grow = z === 1 && coarse();
+  $('zoom-fit').querySelector('use').setAttribute('href', grow ? '#i-zoom' : '#i-fit');
+  $('zoom-fit').title = grow ? 'Phóng to' : 'Vừa khung';
+  $('zoom-fit').setAttribute('aria-label', $('zoom-fit').title);
   $('zoom-in').disabled = z === maxZoom();
   hint();
   drawMap();
@@ -592,7 +608,7 @@ function paintMap() {
     g.fillRect(((i % room.size) + .5) * unit - d / 2, (Math.floor(i / room.size) + .5) * unit - d / 2, d, d);
   };
   const { moves } = room;
-  if (moves.length) put(moves.at(-1), '#ffc83a', dot * 3);
+  if (moves.length) put(moves.at(-1), '#5cc4b6', dot * 3);
   moves.forEach((i, k) => put(i, k & 1 ? '#1f5bb0' : '#e5432d', dot));
   const at = px / box.scrollWidth, w = box.clientWidth * at, x = box.scrollLeft * at, y = box.scrollTop * at;
   g.fillStyle = 'rgba(10, 58, 59, .16)';
@@ -604,12 +620,18 @@ function paintMap() {
   g.strokeStyle = '#0a3a3b';
   g.strokeRect(x + g.lineWidth / 2, y + g.lineWidth / 2, w - g.lineWidth, w - g.lineWidth);
 }
-box.addEventListener('scroll', drawMap, { passive: true });
+let mapIdle;
+function wakeMap() {
+  map.classList.add('awake');
+  clearTimeout(mapIdle);
+  mapIdle = setTimeout(() => map.classList.remove('awake'), 1500);
+}
+box.addEventListener('scroll', () => { wakeMap(); drawMap(); }, { passive: true });
 function jump(e) {
   const r = map.getBoundingClientRect();
   box.scrollTo((e.clientX - r.left) / r.width * box.scrollWidth - box.clientWidth / 2, (e.clientY - r.top) / r.height * box.scrollHeight - box.clientHeight / 2);
 }
-map.onpointerdown = (e) => { map.setPointerCapture(e.pointerId); jump(e); };
+map.onpointerdown = (e) => { wakeMap(); map.setPointerCapture(e.pointerId); jump(e); };
 map.onpointermove = (e) => { if (map.hasPointerCapture(e.pointerId)) jump(e); };
 
 // Kéo bàn bằng chuột (cảm ứng thì trình duyệt tự cuộn)
@@ -687,7 +709,7 @@ function askBot() {
 }
 
 $('rematch').onclick = $('result-again').onclick = () => send({ t: 'rematch' });
-$('result-close').onclick = () => { hideResult(); $('result').hidden = true; };
+$('result-close').onclick = () => { hideResult(); drawRoom(); };
 $('sit').onclick = () => send({ t: 'sit' });
 $('stand').onclick = () => send({ t: 'stand' });
 $('undo').onclick = () => send({ t: 'undo' });
@@ -713,7 +735,35 @@ $('copy-watch').onclick = () => copy('-xem');
 
 // ---------- chat ----------
 
-function addChat({ from, seat, text }) {
+// Trên màn hình hẹp, chat là khung nổi mở bằng nút bong bóng
+const narrow = matchMedia('(max-width: 860px)');
+let unread = 0;
+function drawUnread() {
+  $('unread').hidden = !unread;
+  $('unread').textContent = unread > 99 ? '99+' : unread;
+  $('chat-open').setAttribute('aria-label', unread ? `Trò chuyện, ${unread} tin chưa đọc` : 'Trò chuyện');
+}
+const chatOpen = () => $('chat-box').classList.contains('open');
+function openChat(on) {
+  $('chat-box').classList.toggle('open', on);
+  $('chat-open').hidden = on;
+  if (on || !room) unread = 0;
+  if (on) $('chat').scrollTop = $('chat').scrollHeight;
+  drawUnread();
+}
+$('chat-open').onclick = () => { openChat(true); $('chat').focus({ preventScroll: true }); };
+$('chat-close').onclick = () => { openChat(false); $('chat-open').focus(); };
+$('chat-box').onkeydown = (e) => { if (e.key === 'Escape' && chatOpen()) $('chat-close').click(); };
+narrow.onchange = () => { unread = 0; openChat(false); };
+// Bàn phím ảo che đáy màn hình: đẩy khung chat lên trên nó
+const view = window.visualViewport;
+view?.addEventListener('resize', () => {
+  $('chat-box').style.setProperty('--keys', `${Math.max(0, innerHeight - view.height - view.offsetTop)}px`);
+  $('chat-box').style.setProperty('--room', `${view.height}px`);
+});
+
+function addChat({ from, seat, text }, fresh) {
+  if (fresh && narrow.matches && !chatOpen()) { unread++; drawUnread(); note(700, 0, .06); }
   const list = $('chat');
   const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
   list.append(el('li', {}, el('b', { className: 'xo'[seat] ?? '', textContent: `${from}: ` }), text));
@@ -738,35 +788,36 @@ function knockedOut() {
 
 function drawCup() {
   const cup = room.bracket;
-  $('cup').hidden = $('see-cup').hidden = !cup;
-  if (!cup) return;
-  const slot = (name, m, i) => el('span', { className: `slot${m.win === i ? ' win' : m.win !== null ? ' out' : ''}${name ? '' : ' empty'}`, textContent: name ?? (m.bye ? 'Vào thẳng' : 'Chờ kết quả') });
+  $('see-cup').hidden = $('podium-cup').hidden = !cup;
+  if (!cup) return $('cup').close();
+  const slot = (name, m, i) => el('span', { className: `slot${m.bye && name ? '' : m.win === i ? ' win' : m.win !== null ? ' out' : ''}${name ? '' : ' empty'}`, textContent: name ?? (m.bye ? 'Vào thẳng' : 'Chờ kết quả') });
   const card = (m) => {
     const c = el(m.no ? 'button' : 'div', { className: `match${m.no ? ' live' : ''}` }, slot(m.a, m, 0), slot(m.b, m, 1));
     if (m.no) {
       c.type = 'button';
       c.append(el('small', { textContent: inGame() && room.no === m.no ? 'Ván của bạn' : `Đang đánh ở bàn ${m.no}` }));
-      c.onclick = () => { send({ t: 'view', no: m.no }); $('room').scrollIntoView(); };
+      c.onclick = () => { send({ t: 'view', no: m.no }); $('cup').close(); scrollTo(0, 0); };
     }
     return c;
   };
-  $('rounds').replaceChildren(...cup.rounds.map((round, r) => {
-    const last = r === cup.rounds.length - 1;
-    const col = el('div', { className: 'round' }, el('h3', { textContent: roundName(round.length) }), el('div', { className: 'matches' }, ...round.map(card)));
-    if (last && cup.third) col.append(el('h3', { textContent: 'Tranh hạng ba' }), card(cup.third));
-    return col;
-  }));
+  $('rounds').replaceChildren(...cup.rounds.map((round) => el('div', { className: 'round' }, el('h3', { textContent: roundName(round.length) }),
+    el('div', { className: 'matches' }, ...round.map((m) => el('div', { className: `tie${m.win === null ? '' : ' done'}` }, card(m)))))));
+  $('third').hidden = !cup.third;
+  if (cup.third) $('third').replaceChildren(el('h3', { textContent: 'Tranh hạng ba' }), card(cup.third));
 }
-$('see-cup').onclick = () => $('cup').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' });
+$('see-cup').onclick = $('podium-cup').onclick = () => $('cup').showModal();
+$('cup-close').onclick = () => $('cup').close();
+$('cup').onclick = (e) => { if (e.target === $('cup')) $('cup').close(); };
 
 // Bảng kết quả hiện sau khi vạch thắng chạy xong
 let resultOn = false, resultTimer;
 function hideResult() { clearTimeout(resultTimer); resultOn = false; }
-function drawResult(group) {
+function drawResult(group, rematch) {
   $('result').hidden = !(resultOn && room.status === 'over');
+  $('result').closest('.play').classList.toggle('showing', !$('result').hidden);
   if ($('result').hidden) return;
   const { seats, result: { winner, reason }, votes } = room, seat = mySeat();
-  $('result').classList.toggle('lost', seat >= 0 && winner === 1 - seat);
+  $('result').classList.toggle('lost', winner < 0 || (seat >= 0 && winner === 1 - seat));
   $('result-h').textContent = winner < 0 ? 'Hòa' : seat < 0 ? `${seats[winner]?.name ?? 'XO'[winner]} thắng` : winner === seat ? 'Bạn thắng!' : 'Bạn thua';
   const by = { five: 'Đủ năm quân một hàng', resign: 'Đối thủ đầu hàng', timeout: 'Đối thủ hết giờ', left: 'Đối thủ rời phòng' };
   const lost = { five: 'Đối thủ đủ năm quân một hàng', resign: 'Bạn đã đầu hàng', timeout: 'Bạn hết giờ', left: 'Bạn đã rời ván' };
@@ -775,7 +826,7 @@ function drawResult(group) {
     el('span', { className: `tile ${'xo'[i]}` }, mark(i)), el('b', { textContent: seats[i]?.name ?? 'Đã rời phòng' }),
     el('strong', { textContent: seats[i]?.score ?? '' }), el('small', { textContent: group && room.mode !== 'cup' ? 'điểm' : 'ván thắng' }))));
   $('result-note').textContent = seat >= 0 && !room.bot && votes[1 - seat] && !votes[seat] ? 'Đối thủ muốn chơi ván mới' : '';
-  $('result-again').hidden = $('rematch').hidden;
+  $('result-again').hidden = !rematch;
   $('result-again').disabled = $('rematch').disabled;
   $('result-again').textContent = $('rematch').textContent;
   tick();
@@ -829,7 +880,8 @@ $('again').onclick = () => send({ t: 'again' });
 
 let sound = local.get('caro-sound') !== 'off', audio = null;
 function drawSound() {
-  $('sound').textContent = `Âm thanh: ${sound ? 'bật' : 'tắt'}`;
+  $('sound').querySelector('use').setAttribute('href', sound ? '#i-sound' : '#i-mute');
+  $('sound').title = sound ? 'Tắt âm thanh' : 'Bật âm thanh';
   $('sound').setAttribute('aria-pressed', sound);
 }
 drawSound();

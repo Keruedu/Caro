@@ -16,11 +16,20 @@
 <svg class="defs" width="0" height="0" aria-hidden="true"><defs>
   <linearGradient id="glaze-x" gradientUnits="userSpaceOnUse" x1="30" y1="15" x2="70" y2="85"><stop offset="0" stop-color="#ff7a5c"/><stop offset=".5" stop-color="#e5432d"/><stop offset="1" stop-color="#cf3522"/></linearGradient>
   <linearGradient id="glaze-o" gradientUnits="userSpaceOnUse" x1="30" y1="15" x2="70" y2="85"><stop offset="0" stop-color="#4f8ce0"/><stop offset=".5" stop-color="#1f5bb0"/><stop offset="1" stop-color="#194c96"/></linearGradient>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.3a8 8 0 0 1 0 11.4"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M12 12.5v6L7.5 14.5H4v-5h3M9.7 7.5 12 5.5v4.3M15.5 9a4.2 4.2 0 0 1 1.2 3.7M18 6.3a8 8 0 0 1 1.6 9M4 4l16 16"/></symbol>
+  <symbol id="i-door" viewBox="0 0 24 24"><path d="M13 4H5v16h8M10 12h10.5M16.5 8l4 4-4 4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11.5h-8L7 20.5v-4H4zM8 9.5h8M8 12.5h5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3 20.5 20.5M10.5 7.8v5.4M7.8 10.5h5.4"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 </defs></svg>
   <header class="top">
     <a class="brand" href="#" id="brand"><img src="/icon.svg" alt="" width="36" height="36">Caro</a>
-    <button class="sound" id="sound" type="button" aria-pressed="true">Âm thanh: bật</button>
+    <button class="icon-btn" id="sound" type="button" aria-label="Âm thanh" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg></button>
     <label class="me">Tên bạn <input id="name" maxlength="20" autocomplete="nickname" spellcheck="false"></label>
+    <button class="icon-btn" id="leave" type="button" aria-label="Rời phòng" title="Rời phòng" hidden><svg class="icon" aria-hidden="true"><use href="#i-door"/></svg></button>
   </header>
 
   <p id="net" class="net" role="status" hidden></p>
@@ -60,6 +69,7 @@
           <p>Mã phòng</p>
           <strong id="wait-code"></strong>
           <button class="btn solid" id="wait-share">Chép link mời</button>
+          <ul id="joiners" class="joiners" aria-label="Người tham gia" hidden></ul>
           <p id="wait-note"></p>
           <button class="btn" id="begin" hidden>Bắt đầu luôn</button>
         </div>
@@ -67,6 +77,7 @@
           <h2>Kết quả giải</h2>
           <ol id="medals"></ol>
           <button class="btn solid" id="again">Mở giải mới</button>
+          <button class="btn small quiet" id="podium-cup">Xem nhánh đấu</button>
         </div>
         <section id="result" class="wait result" aria-labelledby="result-h" hidden>
           <h2 id="result-h"></h2>
@@ -82,7 +93,7 @@
       <div class="emotes" id="emotes" role="group" aria-label="Thả cảm xúc" hidden></div>
       <div class="zoom" role="group" aria-label="Phóng to bàn cờ">
         <button class="btn small" id="zoom-out" aria-label="Thu nhỏ">−</button>
-        <button class="btn small" id="zoom-fit">Vừa khung</button>
+        <button class="btn small" id="zoom-fit" aria-label="Vừa khung" title="Vừa khung"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
         <button class="btn small" id="zoom-in" aria-label="Phóng to">+</button>
       </div>
       </div>
@@ -100,7 +111,7 @@
         <button class="btn" id="stand">Nghỉ, chỉ xem</button>
         <button class="btn" id="undo">Đi lại</button>
         <button class="btn" id="resign">Đầu hàng</button>
-        <button class="btn" id="leave">Rời phòng</button>
+        <button class="btn" id="see-cup" hidden>Xem nhánh đấu</button>
       </div>
       <section class="guess" id="guess" aria-labelledby="guess-h" hidden>
         <h2 id="guess-h">Ai sẽ thắng?</h2>
@@ -108,7 +119,6 @@
         <p id="guess-note"></p>
         <p id="fans"></p>
       </section>
-      <button class="btn" id="see-cup" hidden>Xem nhánh đấu</button>
       <section class="ranking" id="ranking" aria-labelledby="rank-h" hidden>
         <h2 id="rank-h">Bảng xếp hạng</h2>
         <p id="up-next"></p>
@@ -123,16 +133,20 @@
         <button class="btn small quiet" id="copy-watch">Chép link xem</button>
       </div>
       <p class="watchers" id="watchers"></p>
-      <section class="chat" aria-label="Trò chuyện">
+      <section class="chat" id="chat-box" aria-label="Trò chuyện">
+        <div class="chat-head"><h2>Trò chuyện</h2><button class="icon-btn" id="chat-close" type="button" aria-label="Đóng trò chuyện"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
         <ol id="chat" tabindex="0" aria-live="polite" aria-label="Tin nhắn"></ol>
-        <form id="say"><input id="text" maxlength="200" placeholder="Nhắn gì đó…" aria-label="Tin nhắn" autocomplete="off"><button class="btn small">Gửi</button></form>
+        <form id="say"><input id="text" maxlength="200" placeholder="Nhắn gì đó…" aria-label="Tin nhắn" autocomplete="off"><button class="btn small" aria-label="Gửi" title="Gửi"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button></form>
       </section>
     </aside>
-    <section class="cup" id="cup" aria-labelledby="cup-h" hidden>
-      <h2 id="cup-h">Nhánh đấu</h2>
-      <div class="rounds" id="rounds" tabindex="0" aria-label="Các vòng đấu"></div>
-    </section>
+    <button class="chat-open" id="chat-open" type="button" aria-label="Trò chuyện"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span id="unread" hidden></span></button>
   </main>
+
+  <dialog id="cup" class="cup" aria-labelledby="cup-h">
+    <div class="cup-head"><h2 id="cup-h">Nhánh đấu</h2><button class="icon-btn" id="cup-close" type="button" aria-label="Đóng nhánh đấu"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="rounds" id="rounds" tabindex="0" role="group" aria-label="Các vòng đấu"></div>
+    <div id="third" class="third"></div>
+  </dialog>
 
   <dialog id="dlg-create">
     <form method="dialog">
@@ -153,6 +167,7 @@
         <label><input type="radio" name="boards" value="2"><span>2</span></label>
         <label><input type="radio" name="boards" value="3"><span>3</span></label>
         <label><input type="radio" name="boards" value="10" checked><span>Nhiều nhất có thể</span></label></fieldset>
+      <details class="more"><summary>Tùy chỉnh <span id="more-note"></span></summary>
       <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
@@ -162,6 +177,7 @@
         <label><input type="radio" name="timer" value="30"><span>30 giây</span></label>
         <label><input type="radio" name="timer" value="60" checked><span>60 giây</span></label>
         <label><input type="radio" name="timer" value="0"><span>Không giới hạn</span></label></fieldset>
+      </details>
       <label class="check"><input type="checkbox" name="private"> Phòng riêng, chỉ vào bằng mã hoặc link</label>
       <div class="dlg-actions"><button class="btn quiet" value="" formnovalidate>Hủy</button><button class="btn solid" value="ok">Tạo phòng</button></div>
     </form>
