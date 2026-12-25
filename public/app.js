@@ -59,9 +59,18 @@ setInterval(() => {
   else send({ t: 'ping' });
 }, 20_000);
 
+// Server vừa deploy bản khác với trang đang mở: tải lại một lần để nhận giao diện mới
+const BUILD = document.querySelector('meta[name=build]').content;
+function outdated(build) {
+  if (!build || build === BUILD || session.get('caro-build') === build) return false;
+  session.set('caro-build', build);
+  return session.get('caro-build') === build; // Không ghi được thì thôi, tránh tải lại mãi
+}
+
 function receive(m) {
   switch (m.t) {
     case 'welcome': {
+      if (!m.room && outdated(m.build)) return location.reload();
       me = m.id;
       ready = true;
       retry = 0;
@@ -208,7 +217,7 @@ document.querySelector('[name=cap]').oninput = modeNote;
 // Tóm tắt phần Tùy chỉnh khi đang gập lại
 const moreNote = () => {
   const f = new FormData($('dlg-create').querySelector('form'));
-  $('more-note').textContent = `${f.get('size')} × ${f.get('size')}, ${f.get('rule') === 'block2' ? 'chặn hai đầu' : 'tự do'}, ${Number(f.get('timer')) ? `${f.get('timer')} giây` : 'không giới hạn giờ'}`;
+  $('more-note').textContent = `${f.get('size')} × ${f.get('size')}, ${f.get('rule') === 'block2' ? 'chặn hai đầu' : 'tự do'}, ${Number(f.get('timer')) ? `${f.get('timer')} giây` : 'không giới hạn giờ'}${f.get('mode') === 'duel' ? '' : f.get('boards') === '10' ? ', nhiều bàn' : `, ${f.get('boards')} bàn cùng lúc`}${f.has('private') ? ', phòng riêng' : ''}`;
 };
 $('dlg-create').querySelector('form').addEventListener('input', moreNote);
 moreNote();
@@ -490,7 +499,7 @@ setInterval(tick, 250);
 
 // ---------- phóng to, kéo bàn ----------
 
-let zoom = 1;
+let zoom = 1, laid = [0, 0];
 const CELL = 34; // Cỡ ô vừa ngón tay
 // Phóng tối đa tới khi ô rộng khoảng 60px
 const maxZoom = () => Math.max(2, Math.ceil(60 / (box.clientWidth / room.size)));
@@ -504,6 +513,7 @@ function setZoom(z, from = center(), to = from) {
   const side = box.clientWidth * zoom;
   const cx = (box.scrollLeft + from[0]) / side, cy = (box.scrollTop + from[1] - $('board').offsetTop) / side;
   zoom = z;
+  laid = center();
   box.classList.toggle('zoomed', z > 1);
   $('board').style.width = `${z * 100}%`;
   $('board').classList.toggle('fine', cells[0]?.offsetWidth < 16);
@@ -603,7 +613,7 @@ function paintMap() {
   // Tránh sang góc đối diện để không che mất góc dưới bên phải của bàn
   const rest = [box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
   map.classList.toggle('flip', box.scrollLeft > rest[0] / 2 && (rest[1] < 2 || box.scrollTop > rest[1] / 2));
-  const g = map.getContext('2d'), unit = px / room.size, dot = Math.max(unit, 3 * devicePixelRatio);
+  const g = map.getContext('2d'), unit = px / room.size, dot = Math.max(unit, 2.4 * devicePixelRatio);
   g.fillStyle = '#f4faf6';
   g.fillRect(0, 0, px, px);
   const put = (i, color, d) => {
@@ -661,7 +671,15 @@ function tip(key, text) {
   local.set(`caro-tip-${key}`, '1');
   toast(text);
 }
-window.addEventListener('resize', () => { if (room) setZoom(zoom); });
+// Đổi cỡ hay xoay máy: giữ nguyên chỗ đang xem ở giữa khung
+window.addEventListener('resize', () => {
+  const [ow, oh] = laid.map((v) => v * 2), [x, y] = center();
+  laid = [x, y];
+  if (!room || !ow) return;
+  const k = (2 * x) / ow, left = box.scrollLeft, top = box.scrollTop;
+  setZoom(zoom);
+  if (zoom > 1) box.scrollTo((left + ow / 2) * k - x, (top + oh / 2) * k - y);
+});
 function unpick() { cells[picked]?.classList.remove('pick'); picked = -1; }
 
 $('board').onclick = (e) => {

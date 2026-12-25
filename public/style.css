@@ -178,9 +178,11 @@ dialog .btn.solid { --face: var(--ground); --edge: #072c2d; color: var(--text); 
 .strike path { stroke: var(--ink); stroke-width: .2; stroke-dasharray: 1; animation: slash .5s .12s cubic-bezier(.6, 0, .3, 1) both; }
 .strike path + path { stroke: var(--tile); stroke-width: .11; }
 .map {
-  position: absolute; right: 24px; bottom: 24px; width: clamp(88px, 22%, 140px); aspect-ratio: 1; z-index: 4; cursor: pointer; touch-action: none;
+  position: absolute; right: 24px; bottom: 24px; width: clamp(72px, 16%, 96px); aspect-ratio: 1; z-index: 4; cursor: pointer; touch-action: none;
   border: 3px solid var(--panel); border-radius: 10px; background: var(--tile); box-shadow: 0 4px 0 #072c2d;
 }
+.map:not(.awake, :hover) { opacity: .5; }
+.map { transition: opacity .3s; }
 .map.flip { right: auto; bottom: auto; left: 16px; top: 16px; }
 .frame:has(.wait:not([hidden])) .map { visibility: hidden; }
 .cell.last { background-color: #a5dcd2; box-shadow: inset 0 0 0 2px var(--accent-deep); z-index: 1; }
@@ -350,13 +352,17 @@ fieldset input:focus-visible + span { outline: 3px solid var(--accent-deep); out
 .size output { font: 800 1.2rem/1.2 var(--display); }
 .size input { grid-column: 1 / -1; width: 100%; height: 32px; margin: 0; accent-color: var(--ground); cursor: pointer; }
 .size input:focus-visible, .more summary:focus-visible, dialog .btn:focus-visible { outline-color: var(--accent-deep); }
+.kinds { display: grid; grid-template-columns: 1fr 1fr; }
+.kinds > legend, .kinds > .note { grid-column: 1 / -1; }
+.kinds span { text-align: center; padding-inline: 8px; }
 .more { margin-bottom: 18px; background: var(--tile-alt); border-radius: 12px; }
 .more summary { cursor: pointer; padding: 11px 16px; font-weight: 600; border-radius: 12px; }
-.more summary span { font-weight: 400; font-size: .875rem; color: var(--ink-soft); margin-left: 6px; }
+.more summary span { display: block; font-weight: 400; font-size: .875rem; color: var(--ink-soft); }
 .more[open] { padding: 0 16px 2px; }
 .more[open] summary { margin: 0 -16px 8px; }
 .more[open] summary span { display: none; }
 .more fieldset span { background: var(--tile); }
+.more .check { padding: 2px 0 14px; }
 .note { flex-basis: 100%; font-size: .875rem; color: var(--ink-soft); }
 .check { display: flex; gap: 10px; align-items: center; }
 .check input { width: 20px; height: 20px; accent-color: var(--ground); flex: none; }
@@ -440,8 +446,8 @@ dialog .btn.quiet:hover { color: var(--ink); }
   .versus > div { padding: 8px 6px; }
   .versus .tile { width: 34px; height: 34px; }
   .versus strong { font-size: 1.7rem; }
-  .map { right: 12px; bottom: 16px; width: 78px; }
-  .map.flip { left: 12px; top: 12px; }
+  .map { right: 8px; bottom: 12px; width: 56px; border-width: 2px; border-radius: 8px; }
+  .map.flip { left: 8px; top: 10px; }
   .mode strong { font-size: 1.2rem; }
   .rooms-head h2 { font-size: 1.3rem; }
   #online { white-space: nowrap; font-size: .8125rem; }
@@ -450,6 +456,5 @@ dialog .btn.quiet:hover { color: var(--ink); }
 @media (pointer: coarse) {
   #zoom-in, #zoom-out { display: none; }
   .map:not(.awake) { opacity: .28; }
-  .map { transition: opacity .3s; }
 }
 @media (prefers-reduced-motion: reduce) { .cell .mark.drop, .cell.win .mark, .strike, .strike path, .result, .float { animation: none; } .btn, .mode, .bar { transition: none; } }

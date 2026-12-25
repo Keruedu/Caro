@@ -26,8 +26,8 @@ const cleanText = (v, max) =>
   (typeof v === 'string' ? v : '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 
 export class Hub {
-  constructor({ graceMs = 60_000, maxRooms = 500, maxUsers = 2000, timeUnit = 1000, gapMs = 6000 } = {}) {
-    Object.assign(this, { graceMs, maxRooms, maxUsers, timeUnit, gapMs });
+  constructor({ graceMs = 60_000, maxRooms = 500, maxUsers = 2000, timeUnit = 1000, gapMs = 6000, build = '' } = {}) {
+    Object.assign(this, { graceMs, maxRooms, maxUsers, timeUnit, gapMs, build });
     this.users = new Map(); // token -> user
     this.rooms = new Map(); // code -> room
     this.lobbyTimer = null;
@@ -72,7 +72,7 @@ export class Hub {
       this.users.set(m.token, user);
     }
     user.name = cleanText(m.name, 20) || user.name;
-    this.send(user, { t: 'welcome', id: user.id, name: user.name, room: user.room?.code ?? null });
+    this.send(user, { t: 'welcome', id: user.id, name: user.name, room: user.room?.code ?? null, build: this.build });
     if (user.room) {
       this.send(user, { t: 'chatlog', log: user.room.chat });
       if (!this.poke(user.room)) this.sync(user.room);

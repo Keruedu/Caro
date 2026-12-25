@@ -13,7 +13,7 @@ async function setup(t, options = {}) {
     const check = () => { c.waiting = c.waiting.filter((w) => !w()); };
     ws.on('message', (d) => {
       const m = JSON.parse(d);
-      if (m.t === 'welcome') c.id = m.id;
+      if (m.t === 'welcome') { c.id = m.id; c.build = m.build; }
       if (m.t === 'room') c.room = m;
       if (m.t === 'lobby') c.lobby = m;
       if (m.t === 'chat') c.chat.push(m.msg);
@@ -522,4 +522,12 @@ test('cảm xúc tới người cùng bàn, bị giới hạn tần suất', asy
   a.send({ t: 'chat', text: 'xong' });
   await b.until(() => b.chat.length);
   assert.deepEqual(got.map((m) => [m.e, m.seat, m.name]), [[2, 0, 'An']]);
+});
+
+test('trang và server cùng mã bản dựng', async (t) => {
+  const { srv, client } = await setup(t);
+  const html = await fetch(`http://127.0.0.1:${srv.port}/`).then((r) => r.text());
+  const build = html.match(/name="build" content="([\w-]{12})"/)?.[1];
+  assert.ok(build);
+  assert.equal((await client('A')).build, build);
 });

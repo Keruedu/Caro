@@ -6,6 +6,7 @@
   <title>Caro</title>
   <meta name="description" content="Chơi cờ caro online với bạn bè, đánh với máy hoặc vào xem ván đang diễn ra.">
   <meta name="color-scheme" content="dark">
+  <meta name="build" content="%BUILD%">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -153,7 +154,7 @@
   <dialog id="dlg-create">
     <form method="dialog">
       <h2>Tạo phòng</h2>
-      <fieldset><legend>Kiểu phòng</legend>
+      <fieldset class="kinds"><legend>Kiểu phòng</legend>
         <label><input type="radio" name="mode" value="duel" checked><span>Hai người</span></label>
         <label><input type="radio" name="mode" value="king"><span>Thắng ở lại</span></label>
         <label><input type="radio" name="mode" value="round"><span>Vòng tròn</span></label>
@@ -164,12 +165,12 @@
         <label><input type="radio" name="laps" value="2"><span>2 lượt</span></label>
         <label><input type="radio" name="laps" value="0"><span>Xoay mãi</span></label></fieldset>
       <label class="size" id="cap-set" hidden>Số người tham gia <output></output><input type="range" name="cap" min="3" max="20" value="4"></label>
+      <details class="more"><summary>Tùy chỉnh <span id="more-note"></span></summary>
       <fieldset id="boards-set" hidden><legend>Số bàn đánh cùng lúc</legend>
         <label><input type="radio" name="boards" value="1"><span>1</span></label>
         <label><input type="radio" name="boards" value="2"><span>2</span></label>
         <label><input type="radio" name="boards" value="3"><span>3</span></label>
-        <label><input type="radio" name="boards" value="10" checked><span>Nhiều nhất có thể</span></label></fieldset>
-      <details class="more"><summary>Tùy chỉnh <span id="more-note"></span></summary>
+        <label><input type="radio" name="boards" value="10" checked><span>Nhiều nhất</span></label></fieldset>
       <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
@@ -179,8 +180,8 @@
         <label><input type="radio" name="timer" value="30"><span>30 giây</span></label>
         <label><input type="radio" name="timer" value="60" checked><span>60 giây</span></label>
         <label><input type="radio" name="timer" value="0"><span>Không giới hạn</span></label></fieldset>
-      </details>
       <label class="check"><input type="checkbox" name="private"> Phòng riêng, chỉ vào bằng mã hoặc link</label>
+      </details>
       <div class="dlg-actions"><button class="btn quiet" value="" formnovalidate>Hủy</button><button class="btn solid" value="ok">Tạo phòng</button></div>
     </form>
   </dialog>

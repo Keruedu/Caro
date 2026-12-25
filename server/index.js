@@ -34,13 +34,18 @@ function loadFiles() {
       etag: `"${createHash('sha1').update(body).digest('base64url')}"`,
     });
   }
-  files.set('/', files.get('/index.html'));
-  return files;
+  // Mã bản dựng ghi vào trang, để trang đang mở biết khi server đã đổi bản
+  const build = createHash('sha1').update([...files].map(([path, f]) => path + f.etag).sort().join()).digest('base64url').slice(0, 12);
+  const index = files.get('/index.html');
+  index.body = Buffer.from(index.body.toString().replace('%BUILD%', build));
+  index.etag = `"${build}"`;
+  files.set('/', index);
+  return { files, build };
 }
 
 export function startServer({ port = 0, ...options } = {}) {
-  const files = loadFiles();
-  const hub = new Hub(options);
+  const { files, build } = loadFiles();
+  const hub = new Hub({ build, ...options });
 
   const server = createServer((req, res) => {
     const path = req.url.split('?')[0];
