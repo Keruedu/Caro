@@ -143,7 +143,7 @@ function exitRoom() {
 function show() {
   $('lobby').hidden = !!room;
   $('room').hidden = $('leave').hidden = !room;
-  if (!room) { openChat(false); $('cup').close(); }
+  if (!room) { openChat(false); $('cup').close(); $('pause').hidden = true; }
   if (!room) document.title = TITLE;
 }
 
@@ -249,7 +249,7 @@ const SHAPES = ['<path d="M25 25 75 75M75 25 25 75"/>', '<circle cx="50" cy="50"
 function mark(side) {
   const t = document.createElement('template');
   const s = SHAPES[side];
-  t.innerHTML = `<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><g class="shade" transform="translate(2 13)">${s}</g><g class="edge" transform="translate(0 8)">${s}</g><g stroke="url(#glaze-${'xo'[side]})">${s}</g><path class="shine" d="${SHINE[side]}"/></svg>`;
+  t.innerHTML = `<svg class="mark" viewBox="8 11 84 84" aria-hidden="true"><g class="shade" transform="translate(2 13)">${s}</g><g class="edge" transform="translate(0 8)">${s}</g><g stroke="url(#glaze-${'xo'[side]})">${s}</g><path class="shine" d="${SHINE[side]}"/></svg>`;
   return t.content.firstChild;
 }
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -282,13 +282,14 @@ function strike(board, size, line) {
 }
 
 const SHINE = ['M24 22 42 40M76 22 64 34', 'M20 45A31 31 0 0 1 45 19.5'];
-let cells = [], drawn = [], focusAt = 0, picked = -1, deadline = null, nextAt = null;
+let cells = [], drawn = [], focusAt = 0, picked = -1, deadline = null, nextAt = null, pauseEnd = null;
 
 function enterRoom(m) {
   const fresh = !room || room.code !== m.code;
   const before = fresh ? null : room;
   room = m;
   deadline = m.left === null ? null : Date.now() + m.left;
+  pauseEnd = m.paused?.left == null ? null : Date.now() + m.paused.left;
   nextAt = m.nextIn == null ? null : Date.now() + m.nextIn;
   if (fresh) {
     buildBoard(m.size);
@@ -316,7 +317,7 @@ function enterRoom(m) {
 function buildBoard(size) {
   const b = $('board');
   b.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
-  $('scroll').style.setProperty('--want', `${size * CELL}px`);
+  $('scroll').style.setProperty('--want', `${size * (CELL + 8)}px`);
   cells = [];
   drawn = [];
   picked = -1;
@@ -328,7 +329,6 @@ function buildBoard(size) {
       const c = el('button', { className: 'cell', type: 'button', tabIndex: y * size + x === focusAt ? 0 : -1 });
       c.setAttribute('role', 'gridcell');
       c.dataset.i = y * size + x;
-      if ((x + y) % 2) c.dataset.alt = '';
       cells.push(c);
       row.append(c);
     }
@@ -366,7 +366,7 @@ function drawBoard() {
   drawMap();
 }
 
-const myTurn = () => room?.status === 'playing' && room.turn === mySeat();
+const myTurn = () => room?.status === 'playing' && !room.paused && room.turn === mySeat();
 
 function drawRoom() {
   const seat = mySeat();
@@ -397,7 +397,8 @@ function drawRoom() {
   }
   else if (status === 'playing') {
     text = seat < 0 ? `${joined && !knockedOut() ? 'Bạn đang chờ lượt' : 'Bạn đang xem'}. ${nm(room.turn)} đang nghĩ` : room.turn === seat ? 'Tới lượt bạn' : bot ? 'Máy đang nghĩ…' : `Chờ ${nm(room.turn)} đánh`;
-    if (room.undo === seat && seat >= 0) text = 'Đã xin đi lại, chờ đối thủ trả lời';
+    if (room.paused) text = 'Đang tạm dừng';
+    else if (room.undo === seat && seat >= 0) text = 'Đã xin đi lại, chờ đối thủ trả lời';
   } else if (result.winner < 0) text = 'Hòa, kín bàn rồi!';
   else {
     const why = { five: 'đủ năm quân', resign: 'đối thủ đầu hàng', timeout: 'đối thủ hết giờ', left: 'đối thủ rời phòng' }[result.reason];
@@ -421,7 +422,11 @@ function drawRoom() {
   $('sit').textContent = room.tour ? 'Tham gia giải' : group ? 'Vào hàng chờ đánh' : 'Vào chơi';
   $('stand').hidden = !(group && joined && !(seat >= 0 && status === 'playing') && !(room.tour && room.phase === 'running'));
   $('undo').hidden = $('resign').hidden = !(status === 'playing' && seat >= 0);
-  $('undo').disabled = room.moves.length <= seat || room.undo !== null;
+  $('undo').disabled = room.moves.length <= seat || room.undo !== null || !!room.paused;
+  $('pause').hidden = $('undo').hidden;
+  $('pause').disabled = !!room.paused || room.pausesLeft[seat] === 0;
+  $('pause').title = room.pausesLeft[seat] === 0 ? 'Bạn đã dùng hết lượt tạm dừng của ván này' : 'Tạm dừng';
+  drawPause(seat);
   $('ask').hidden = !(seat >= 0 && room.undo === 1 - seat);
 
   $('wait').hidden = !(status === 'waiting' && (room.tour ? room.phase === 'open' : joined));
@@ -444,6 +449,21 @@ function drawRoom() {
   $('feel').hidden = status === 'waiting';
   drawResult(group, rematch);
   if (status === 'playing' && coarse()) tip('pinch', 'Chụm hai ngón để phóng to, vuốt để dời bàn.');
+}
+
+// Che bàn khi tạm dừng để không ai ngồi tính thêm nước
+function drawPause(seat) {
+  const { paused, seats, pausesLeft } = room, was = !$('paused').hidden;
+  $('paused').hidden = !paused;
+  $('board').classList.toggle('covered', !!paused);
+  if (!paused) return;
+  const mine = paused.by === seat, name = seats[paused.by]?.name;
+  $('paused-note').replaceChildren(el('span', { textContent: mine ? 'Đồng hồ đang đứng yên.' : `${name} bấm dừng, chờ ${name} đánh tiếp.` }),
+    el('span', { id: 'paused-left' }),
+    el('span', { textContent: mine && !room.bot ? (pausesLeft[seat] ? `Ván này bạn còn ${pausesLeft[seat]} lần dừng.` : 'Đây là lần dừng cuối của bạn trong ván này.') : '' }));
+  $('resume').hidden = !mine;
+  tick();
+  if (mine && !was) $('resume').focus({ preventScroll: true });
 }
 
 // Danh sách bàn để khán giả và người đang chờ chuyển qua lại
@@ -486,9 +506,13 @@ function tick() {
   if (!room) return;
   if (nextAt && $('count')) $('count').textContent = `Ghép ván mới trong ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))} giây`;
   if (nextAt && !$('result').hidden) $('result-note').textContent = $('count').textContent;
+  if (pauseEnd && $('paused-left')) {
+    const s = Math.max(0, Math.ceil((pauseEnd - Date.now()) / 1000));
+    $('paused-left').textContent = `Tự đánh tiếp sau ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
   const bar = $('bar');
   if (!bar || deadline === null) return;
-  const left = Math.max(0, deadline - Date.now());
+  const left = room.paused ? room.left : Math.max(0, deadline - Date.now());
   bar.style.width = `${(left / room.timer / 10)}%`;
   bar.classList.toggle('low', left < 10_000);
   bar.parentElement.querySelector('small').textContent = `Còn ${Math.ceil(left / 1000)} giây`;
@@ -500,9 +524,9 @@ setInterval(tick, 250);
 // ---------- phóng to, kéo bàn ----------
 
 let zoom = 1, laid = [0, 0];
-const CELL = 34; // Cỡ ô vừa ngón tay
-// Phóng tối đa tới khi ô rộng khoảng 60px
-const maxZoom = () => Math.max(2, Math.ceil(60 / (box.clientWidth / room.size)));
+const CELL = 40; // Cỡ ô vừa ngón tay
+// Phóng tối đa tới khi ô rộng khoảng 72px
+const maxZoom = () => Math.max(2, Math.ceil(72 / (box.clientWidth / room.size)));
 const box = $('scroll');
 const coarse = () => matchMedia('(pointer: coarse)').matches;
 const clampZoom = (z) => Math.min(maxZoom(), Math.max(1, z));
@@ -532,8 +556,8 @@ function setZoom(z, from = center(), to = from) {
 function autoZoom() {
   setZoom(1);
   const cell = box.clientWidth / room.size;
-  if (coarse()) setZoom(Math.max(box.clientHeight / box.clientWidth, CELL / cell)); // Điện thoại: phủ kín khung cao
-  else if (cell < 24) setZoom(Math.ceil((26 / cell) * 4) / 4);
+  if (coarse() || box.clientHeight > box.clientWidth + 1) setZoom(Math.max(box.clientHeight / box.clientWidth, CELL / cell)); // Điện thoại: phủ kín khung cao
+  else if (cell < 30) setZoom(36 / cell);
   const at = room.moves.at(-1);
   if (at !== undefined) reveal(at, true);
 }
@@ -549,7 +573,7 @@ function reveal(i, always) {
 }
 $('zoom-in').onclick = () => {
   // Bàn lớn đang thu hết cỡ: nhảy thẳng tới mức ô dễ bấm, ngay chỗ vừa đánh
-  if (zoom === 1 && box.clientWidth / room.size < 24) autoZoom();
+  if (zoom === 1 && box.clientWidth / room.size < 30) autoZoom();
   else setZoom(zoom * 1.4);
 };
 $('zoom-out').onclick = () => setZoom(zoom / 1.4 < 1.1 ? 1 : zoom / 1.4);
@@ -614,7 +638,7 @@ function paintMap() {
   const rest = [box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
   map.classList.toggle('flip', box.scrollLeft > rest[0] / 2 && (rest[1] < 2 || box.scrollTop > rest[1] / 2));
   const g = map.getContext('2d'), unit = px / room.size, dot = Math.max(unit, 2.4 * devicePixelRatio);
-  g.fillStyle = '#f4faf6';
+  g.fillStyle = '#f3ecd9';
   g.fillRect(0, 0, px, px);
   const put = (i, color, d) => {
     g.fillStyle = color;
@@ -680,6 +704,8 @@ window.addEventListener('resize', () => {
   setZoom(zoom);
   if (zoom > 1) box.scrollTo((left + ow / 2) * k - x, (top + oh / 2) * k - y);
 });
+// Khung đổi dáng giữa điện thoại và màn hình rộng thì chọn lại mức phóng
+matchMedia('(max-width: 560px)').addEventListener('change', () => { if (room) requestAnimationFrame(autoZoom); });
 function unpick() { cells[picked]?.classList.remove('pick'); picked = -1; }
 
 $('board').onclick = (e) => {
@@ -716,7 +742,7 @@ $('board').onkeydown = (e) => {
 
 let worker = null, botAsked = -1;
 function askBot() {
-  if (!room.bot || room.status !== 'playing' || mySeat() < 0 || room.seats[room.turn]?.id !== 'bot' || botAsked === room.ver) return;
+  if (!room.bot || room.status !== 'playing' || room.paused || mySeat() < 0 || room.seats[room.turn]?.id !== 'bot' || botAsked === room.ver) return;
   botAsked = room.ver;
   if (!worker) {
     worker = new Worker('/bot-worker.js', { type: 'module' });
@@ -736,6 +762,8 @@ $('rematch').onclick = $('result-again').onclick = () => send({ t: 'rematch' });
 $('result-close').onclick = () => { hideResult(); drawRoom(); };
 $('sit').onclick = () => send({ t: 'sit' });
 $('stand').onclick = () => send({ t: 'stand' });
+$('pause').onclick = () => send({ t: 'pause' });
+$('resume').onclick = () => send({ t: 'resume' });
 $('undo').onclick = () => send({ t: 'undo' });
 $('undo-yes').onclick = () => send({ t: 'undoReply', ok: true });
 $('undo-no').onclick = () => send({ t: 'undoReply', ok: false });
@@ -778,11 +806,20 @@ function openChat(on) {
 $('chat-open').onclick = () => { openChat(true); $('chat').focus({ preventScroll: true }); };
 $('chat-close').onclick = () => { openChat(false); $('chat-open').focus(); };
 $('chat-box').onkeydown = (e) => { if (e.key === 'Escape' && chatOpen()) $('chat-close').click(); };
-// Màn hình hẹp: các nút của ván nằm chung một hàng ngay dưới bàn
+// Màn hình hẹp: các nút của ván nằm chung một hàng ngay dưới bàn, nút tạm dừng lên thanh trên cùng.
+// Màn hình rộng: tất cả sang cột bên để bàn cờ được cao hết màn hình
 const placeActions = () => {
   const actions = document.querySelector('.actions');
-  if (narrow.matches) document.querySelector('.under').prepend(actions);
-  else $('ask').after(actions);
+  const under = document.querySelector('.under'), pause = $('pause');
+  if (narrow.matches) {
+    document.querySelector('.play').append(under);
+    under.prepend(actions);
+    $('sound').before(pause);
+  } else {
+    $('ask').after(actions, under);
+    $('resign').after(pause);
+  }
+  pause.className = narrow.matches ? 'icon-btn' : 'btn';
 };
 placeActions();
 narrow.onchange = () => { unread = 0; openChat(false); placeActions(); };
@@ -983,7 +1020,6 @@ function demo() {
   const size = 11, box = $('demo');
   const tiles = Array.from({ length: size * size }, (_, i) => {
     const c = el('span', { className: 'cell' });
-    if (((i % size) + Math.floor(i / size)) % 2) c.dataset.alt = '';
     return c;
   });
   box.style.gridTemplateColumns = `repeat(${size}, 1fr)`;

@@ -24,6 +24,7 @@
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z"/></symbol>
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
   <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3 20.5 20.5M10.5 7.8v5.4M7.8 10.5h5.4"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 </defs></svg>
   <header class="top">
@@ -88,6 +89,11 @@
           <button class="btn solid" id="result-again">Ván mới</button>
           <button class="btn small quiet" id="result-close">Xem lại bàn cờ</button>
         </section>
+        <section id="paused" class="wait" aria-labelledby="paused-h" hidden>
+          <h2 id="paused-h">Đang tạm dừng</h2>
+          <p id="paused-note"></p>
+          <button class="btn solid" id="resume">Đánh tiếp</button>
+        </section>
         <canvas id="map" class="map" aria-hidden="true" hidden></canvas>
       </div>
       <div class="under">
@@ -114,6 +120,7 @@
         <button class="btn" id="stand">Nghỉ, chỉ xem</button>
         <button class="btn" id="undo">Đi lại</button>
         <button class="btn" id="resign">Đầu hàng</button>
+        <button class="btn" id="pause" type="button" hidden aria-label="Tạm dừng"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>Tạm dừng</span></button>
         <button class="btn" id="see-cup" hidden>Xem nhánh đấu</button>
       </div>
       <section class="guess" id="guess" aria-labelledby="guess-h" hidden>

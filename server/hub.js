@@ -8,6 +8,8 @@ const TIMERS = [0, 30, 60];
 const MODES = ['duel', 'king', 'round', 'cup'];
 const EMOTES = 6; // Số cảm xúc có sẵn ở giao diện
 const GUESS_UNTIL = 10; // Khóa dự đoán sau từng này nước
+const PAUSES = 2; // Số lần tạm dừng của mỗi người trong một ván với người
+const PAUSE_SECONDS = 300; // Quá lâu thì ván tự chạy tiếp
 const MAX_PLAYERS = 20;
 const MAX_BOARDS = MAX_PLAYERS / 2;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -137,6 +139,10 @@ export class Hub {
         // Trình duyệt của người chơi tính nước cho máy; ver chặn kết quả đã cũ.
         if (room.bot && room.seats[room.turn]?.id === BOT_ID && m.ver === room.ver) this.move(room, m.i);
         return;
+      case 'pause': return this.pause(game, seat);
+      case 'resume':
+        if (game.paused?.by === seat) this.resume(game);
+        return;
       case 'undo': return this.undo(game, seat);
       case 'undoReply': return this.undoReply(game, seat, m.ok === true);
       case 'resign':
@@ -180,7 +186,7 @@ export class Hub {
       private: m.private === true,
       members: new Set(), seats: [null, null], chat: [],
       status: 'waiting', turn: 0, moves: [], board: null, ver: 0,
-      result: null, undo: null, votes: new Set(), clock: null, deadline: 0,
+      result: null, undo: null, paused: null, pauses: [0, 0], votes: new Set(), clock: null, deadline: 0,
       // Chỉ dùng cho phòng xoay vòng: queue là thứ tự ưu tiên của mọi người đang tham gia,
       // games là các ván đang chạy, mỗi ván có seats, moves, turn... riêng như một phòng hai người
       boards: Number.isInteger(m.boards) && m.boards >= 1 && m.boards <= MAX_BOARDS ? m.boards : 1,
@@ -614,25 +620,49 @@ export class Hub {
   start(room) {
     Object.assign(room, {
       status: 'playing', turn: 0, moves: [], board: new Uint8Array(room.size ** 2),
-      result: null, undo: null, ver: room.ver + 1,
+      result: null, undo: null, paused: null, pauses: [0, 0], ver: room.ver + 1,
     });
     room.votes.clear();
     room.guesses = new Map();
     this.arm(room);
   }
 
-  arm(room) {
+  arm(room, ms = room.timer * this.timeUnit) {
     clearTimeout(room.clock);
     room.deadline = 0;
     if (!room.timer || room.status !== 'playing') return;
-    const ms = room.timer * this.timeUnit;
     room.deadline = Date.now() + ms;
     room.clock = setTimeout(() => this.finish(room, 1 - room.turn, 'timeout'), ms);
     room.clock.unref();
   }
 
+  // Dừng đồng hồ, giữ nguyên thời gian còn lại. Chỉ người bấm dừng mới cho chạy tiếp,
+  // nên có giới hạn số lần và thời lượng để không ai bắt đối thủ chờ mãi.
+  pause(room, seat) {
+    if (room.status !== 'playing' || room.paused || (!room.bot && room.pauses[seat] >= PAUSES)) return;
+    const left = room.deadline ? Math.max(0, room.deadline - Date.now()) : null;
+    const ms = PAUSE_SECONDS * this.timeUnit;
+    clearTimeout(room.clock);
+    Object.assign(room, { deadline: 0, undo: null, ver: room.ver + 1, paused: { by: seat, left, until: room.bot ? 0 : Date.now() + ms } });
+    room.pauses[seat]++;
+    if (!room.bot) {
+      room.clock = setTimeout(() => this.resume(room), ms);
+      room.clock.unref();
+    }
+    this.sync(room);
+  }
+
+  resume(room) {
+    if (!room.paused) return;
+    const { left } = room.paused;
+    room.paused = null;
+    room.ver++;
+    this.arm(room, left ?? undefined);
+    this.sync(room);
+  }
+
   move(room, i) {
-    if (room.status !== 'playing' || !Number.isInteger(i) || i < 0 || i >= room.board.length || room.board[i]) return;
+    if (room.status !== 'playing' || room.paused || !Number.isInteger(i) || i < 0 || i >= room.board.length || room.board[i]) return;
     const side = room.turn;
     room.board[i] = side + 1;
     room.moves.push(i);
@@ -650,6 +680,7 @@ export class Hub {
   finish(room, winner, reason, line = null) {
     if (room.status !== 'playing') return;
     room.status = 'over';
+    room.paused = null;
     room.result = { winner, reason, line };
     const root = room.room ?? room;
     if (winner >= 0) for (const [id, side] of room.guesses) {
@@ -671,7 +702,7 @@ export class Hub {
 
   undo(room, seat) {
     // Chỉ xin đi lại được khi mình đã đánh ít nhất một nước
-    if (room.status !== 'playing' || room.undo !== null || room.moves.length <= seat) return;
+    if (room.status !== 'playing' || room.paused || room.undo !== null || room.moves.length <= seat) return;
     if (room.bot) return this.takeBack(room, seat);
     room.undo = seat;
     this.sync(room);
@@ -750,14 +781,16 @@ export class Hub {
     const seated = new Set([...room.seats.map((s) => s?.id), ...room.queue]);
     const online = room.queue.filter((id) => this.online(room, id));
     const g = game ?? {
-      status: 'waiting', turn: 0, moves: [], ver: 0, result: null, undo: null, votes: new Set(), deadline: 0, nextAt: 0, guesses: new Map(),
+      status: 'waiting', turn: 0, moves: [], ver: 0, result: null, undo: null, paused: null, pauses: [0, 0], votes: new Set(), deadline: 0, nextAt: 0, guesses: new Map(),
       seats: [online.length ? { id: online[0], name: this.row(room, online[0]).name, score: this.score(room, this.row(room, online[0])) } : null, null],
     };
     const state = {
       t: 'room', code: room.code, mode: room.mode, size: room.size, block2: room.block2, timer: room.timer, bot: room.bot, private: room.private,
       status: g.status, turn: g.turn, moves: g.moves, ver: g.ver, result: g.result, undo: g.undo,
       votes: g.seats.map((s) => !!s && g.votes.has(s.id)),
-      left: g.deadline ? Math.max(0, g.deadline - Date.now()) : null,
+      left: g.paused ? g.paused.left : g.deadline ? Math.max(0, g.deadline - Date.now()) : null,
+      paused: g.paused && { by: g.paused.by, left: g.paused.until ? Math.max(0, g.paused.until - Date.now()) : null },
+      pausesLeft: g.pauses.map((n) => (room.bot ? null : PAUSES - n)),
       seats: g.seats.map((s) => s && { ...s, online: this.online(room, s.id) }),
       watchers: [...room.members].filter((u) => u.ws && !seated.has(u.id)).map((u) => ({ id: u.id, name: u.name })),
     };

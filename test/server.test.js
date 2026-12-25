@@ -531,3 +531,70 @@ test('trang và server cùng mã bản dựng', async (t) => {
   assert.ok(build);
   assert.equal((await client('A')).build, build);
 });
+
+test('tạm dừng: đồng hồ đứng, không đánh được, chỉ người dừng cho chạy tiếp, tối đa hai lần', async (t) => {
+  const { client } = await setup(t, { timeUnit: 20 }); // 30 giây của ván thành 600 ms, 5 phút dừng thành 6 giây
+  const [a, b] = await pair(client, { timer: 30 });
+  a.send({ t: 'pause' });
+  await b.until(() => b.room.paused);
+  assert.equal(b.room.paused.by, 0);
+  const left = b.room.left;
+  assert.ok(left > 0 && left <= 600);
+  a.send({ t: 'move', i: 5 });
+  a.send({ t: 'undo' });
+  b.send({ t: 'resume' }); // Không phải người bấm dừng
+  await new Promise((r) => setTimeout(r, 900)); // Lâu hơn hạn của nước đi
+  a.send({ t: 'chat', text: 'x' });
+  await a.until(() => a.chat.length === 1);
+  assert.equal(a.room.status, 'playing');
+  assert.ok(a.room.paused);
+  assert.equal(a.room.moves.length, 0);
+  a.send({ t: 'resume' });
+  await a.until(() => !a.room.paused);
+  assert.ok(a.room.left <= left, 'không được cộng thêm giờ');
+  a.send({ t: 'pause' });
+  await a.until(() => a.room.paused);
+  assert.deepEqual(a.room.pausesLeft, [0, 2]);
+  a.send({ t: 'resume' });
+  await a.until(() => !a.room.paused);
+  a.send({ t: 'pause' }); // Hết lượt dừng
+  await a.until(() => a.room.status === 'over');
+  assert.equal(a.room.result.reason, 'timeout');
+});
+
+test('tạm dừng quá lâu thì ván tự chạy tiếp; đang dừng vẫn đầu hàng được', async (t) => {
+  const { client } = await setup(t, { timeUnit: 1 }); // 5 phút thành 300 ms
+  const [a, b] = await pair(client);
+  a.send({ t: 'pause' });
+  await b.until(() => b.room.paused);
+  await b.until(() => !b.room.paused);
+  await play([a, b], [3]);
+  b.send({ t: 'pause' });
+  await a.until(() => a.room.paused);
+  a.send({ t: 'resign' });
+  await a.until(() => a.room.status === 'over');
+  assert.equal(a.room.paused, null);
+  assert.equal(a.room.result.winner, 1);
+});
+
+test('đánh với máy: tạm dừng không giới hạn, máy không đánh khi đang dừng', async (t) => {
+  const { client } = await setup(t);
+  const a = await client('An');
+  a.send({ t: 'create', bot: 'easy' });
+  await a.until(() => a.room?.status === 'playing');
+  a.send({ t: 'move', i: 0 });
+  await a.until(() => a.room.moves.length === 1);
+  const old = a.room.ver;
+  for (let n = 0; n < 3; n++) {
+    a.send({ t: 'pause' });
+    await a.until(() => a.room.paused);
+    a.send({ t: 'botmove', i: 9, ver: a.room.ver });
+    a.send({ t: 'resume' });
+    await a.until(() => !a.room.paused);
+  }
+  a.send({ t: 'botmove', i: 9, ver: old });
+  assert.equal(a.room.moves.length, 1);
+  a.send({ t: 'botmove', i: 10, ver: a.room.ver });
+  await a.until(() => a.room.moves.length === 2);
+  assert.equal(a.room.moves[1], 10);
+});

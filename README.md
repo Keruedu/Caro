@@ -14,6 +14,7 @@ Cờ caro online: chơi với người khác, đánh với máy, hoặc vào xem
 - **Cổ vũ:** thả cảm xúc trong ván, khán giả đoán ai thắng (khóa sau 10 nước).
 - **Bàn lớn:** kéo, phóng to bằng hai ngón hoặc nút, có bản đồ thu nhỏ từ 30 × 30.
 - Cỡ bàn tùy chọn từ 10 × 10 tới 100 × 100, phóng to và kéo được. Luật chặn hai đầu hoặc tự do, 30 hoặc 60 giây mỗi nước.
+- Tạm dừng: đồng hồ đứng, bàn được che lại. Đánh với người thì mỗi người dừng được 2 lần một ván, mỗi lần tối đa 5 phút.
 - Xin đi lại, đầu hàng, ván mới (đổi bên), tính điểm, vào lại phòng khi rớt mạng trong 60 giây.
 
 ## Chạy trên máy
