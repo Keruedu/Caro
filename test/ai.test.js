@@ -29,7 +29,7 @@ test('nhận diện thế cờ', () => {
 test('đánh rồi rút quân trả trạng thái về như cũ', () => {
   const r = rng(7);
   const e = new Engine(15, true);
-  const snap = () => JSON.stringify([[...e.code], [...e.cls], [...e.ev], e.total, [...e.near], e.h1, e.h2]);
+  const snap = () => JSON.stringify([[...e.code], [...e.cls], [...e.ev], e.total, [...e.near], [...e.busy], e.h1, e.h2]);
   const start = snap();
   const played = [];
   for (let k = 0; k < 60; k++) {
@@ -78,4 +78,5 @@ test('máy khó thắng máy dễ ở cả hai luật và hai cỡ bàn', () => 
   assert.equal(playGame(['easy', 'hard'], { seed: 3 }), 1);
   assert.equal(playGame(['hard', 'easy'], { seed: 4, block2: false }), 0);
   assert.equal(playGame(['easy', 'hard'], { seed: 5, size: 20 }), 1);
+  assert.equal(playGame(['easy', 'hard'], { seed: 6, size: 50, timeMs: 150 }), 1);
 });

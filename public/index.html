@@ -50,13 +50,18 @@
     <section class="play">
       <div class="players" id="players"></div>
       <p id="status" class="status" role="status"></p>
-      <div class="frame"><div id="board" class="board" role="grid" aria-label="Bàn cờ"></div>
+      <div class="frame"><div id="scroll" class="scroll"><div id="board" class="board" role="grid" aria-label="Bàn cờ"></div></div>
         <div id="wait" class="wait" hidden>
           <p>Mã phòng</p>
           <strong id="wait-code"></strong>
           <button class="btn solid" id="wait-share">Chép link mời</button>
           <p>Có người vào là ván bắt đầu ngay.</p>
         </div>
+      </div>
+      <div class="zoom" role="group" aria-label="Phóng to bàn cờ">
+        <button class="btn small" id="zoom-out" aria-label="Thu nhỏ">−</button>
+        <button class="btn small" id="zoom-fit">Vừa khung</button>
+        <button class="btn small" id="zoom-in" aria-label="Phóng to">+</button>
       </div>
       <p id="tap-hint" class="hint" hidden>Chạm một lần để chọn ô, chạm lần nữa để đánh.</p>
     </section>
@@ -69,10 +74,19 @@
       <div class="actions">
         <button class="btn solid" id="rematch">Ván mới</button>
         <button class="btn solid" id="sit">Vào chơi</button>
+        <button class="btn" id="stand">Nghỉ, chỉ xem</button>
         <button class="btn" id="undo">Đi lại</button>
         <button class="btn" id="resign">Đầu hàng</button>
         <button class="btn" id="leave">Rời phòng</button>
       </div>
+      <section class="ranking" id="ranking" aria-labelledby="rank-h" hidden>
+        <h2 id="rank-h">Bảng xếp hạng</h2>
+        <p id="up-next"></p>
+        <table>
+          <thead><tr><th scope="col">Hạng</th><th scope="col">Tên</th><th scope="col"><abbr title="Thắng, hòa, thua">T-H-B</abbr></th><th scope="col">Điểm</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </section>
       <div class="invite">
         <p>Mã phòng <strong id="room-code"></strong> <span id="room-rule"></span></p>
         <button class="btn small" id="copy-play">Chép link mời chơi</button>
@@ -89,9 +103,12 @@
   <dialog id="dlg-create">
     <form method="dialog">
       <h2>Tạo phòng</h2>
-      <fieldset><legend>Bàn cờ</legend>
-        <label><input type="radio" name="size" value="15" checked><span>15 × 15</span></label>
-        <label><input type="radio" name="size" value="20"><span>20 × 20</span></label></fieldset>
+      <fieldset><legend>Kiểu phòng</legend>
+        <label><input type="radio" name="mode" value="duel" checked><span>Hai người</span></label>
+        <label><input type="radio" name="mode" value="king"><span>Thắng ở lại</span></label>
+        <label><input type="radio" name="mode" value="round"><span>Vòng tròn</span></label>
+        <p class="note" id="mode-note"></p></fieldset>
+      <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="50" value="15"></label>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
         <label><input type="radio" name="rule" value="free"><span>Tự do</span></label>
@@ -116,9 +133,7 @@
         <label><input type="radio" name="side" value="X" checked><span>X, đi trước</span></label>
         <label><input type="radio" name="side" value="O"><span>O, đi sau</span></label>
         <label><input type="radio" name="side" value="random"><span>Ngẫu nhiên</span></label></fieldset>
-      <fieldset><legend>Bàn cờ</legend>
-        <label><input type="radio" name="size" value="15" checked><span>15 × 15</span></label>
-        <label><input type="radio" name="size" value="20"><span>20 × 20</span></label></fieldset>
+      <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="50" value="15"></label>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
         <label><input type="radio" name="rule" value="free"><span>Tự do</span></label></fieldset>

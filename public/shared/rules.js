@@ -1,7 +1,8 @@
 // Luật chơi, dùng chung cho server và trình duyệt.
 // Bàn cờ là mảng phẳng size*size: 0 = trống, 1 = X, 2 = O.
 
-export const SIZES = [15, 20];
+export const MIN_SIZE = 10;
+export const MAX_SIZE = 50;
 export const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 
 /**

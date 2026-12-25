@@ -60,6 +60,7 @@ test('hai người chơi, khán giả xem trực tiếp, thắng rồi đổi b�
   const v = await client('Khán giả');
   v.send({ t: 'join', code: a.room.code, watch: true });
   await a.until(() => a.room.watchers.length === 1);
+  assert.equal(a.room.mode, 'duel');
 
   await play([a, b], [0, 30, 1, 31, 2, 32, 3, 33, 4]);
   await v.until(() => v.room.status === 'over');
@@ -238,4 +239,102 @@ test('phục vụ file tĩnh, không lộ file ngoài public', async (t) => {
   assert.equal(await get('/shared/rules.js'), 200);
   assert.equal(await get('/%2e%2e/package.json'), 404);
   assert.equal(await get('/server/index.js'), 404);
+});
+
+// Người cầm X thắng nhanh ở hàng đầu
+async function winAsX(clients, watcher) {
+  const by = (i) => clients.find((c) => c.id === watcher.room.seats[i].id);
+  const x = by(0), o = by(1);
+  let n = 0;
+  for (const i of [0, 60, 1, 61, 2, 62, 3, 63, 4]) {
+    (n % 2 ? o : x).send({ t: 'move', i });
+    n++;
+    await watcher.until(() => watcher.room.moves.length === n, `nước ${n}`);
+  }
+  await watcher.until(() => watcher.room.status === 'over');
+  return [x, o];
+}
+async function group(client, mode, names) {
+  const all = [];
+  for (const n of names) {
+    const c = await client(n);
+    c.send(all.length ? { t: 'join', code: all[0].room.code } : { t: 'create', mode });
+    await c.until(() => c.room);
+    all.push(c);
+  }
+  await all[0].until(() => all[0].room.status === 'playing' && all[0].room.table.length === names.length);
+  return all;
+}
+const names = (c) => c.room.seats.map((s) => s?.name);
+
+test('xoay vòng: thắng ở lại, thua xuống cuối hàng, bảng xếp hạng cộng điểm', async (t) => {
+  const { client } = await setup(t, { gapMs: 40 });
+  const all = await group(client, 'king', ['A', 'B', 'C', 'D']);
+  const a = all[0];
+  assert.equal(a.room.mode, 'king');
+  assert.deepEqual(names(a), ['A', 'B']);
+  assert.deepEqual(a.room.upNext, ['C']);
+  await winAsX(all, a);
+  assert.deepEqual(a.room.upNext, ['A', 'C']);
+  await a.until(() => a.room.status === 'playing');
+  assert.deepEqual(names(a), ['C', 'A']); // người mới vào đi trước
+  await winAsX(all, a); // C hạ A
+  await a.until(() => a.room.status === 'playing');
+  assert.deepEqual(names(a), ['D', 'C']);
+  assert.deepEqual(a.room.table.map((p) => [p.name, p.pts]).slice(0, 2), [['C', 3], ['A', 3]]);
+  all[2].send({ t: 'rematch' });
+  all[2].send({ t: 'stand' });
+  await all[2].until(() => all[2].errors.length); // đang đánh thì không nghỉ được
+});
+
+test('vòng tròn: sau đủ ván thì mọi cặp gặp nhau đúng một lần', async (t) => {
+  const { client } = await setup(t, { gapMs: 30 });
+  const all = await group(client, 'round', ['A', 'B', 'C', 'D']);
+  const met = new Set();
+  for (let k = 0; k < 6; k++) {
+    await all[0].until(() => all[0].room.status === 'playing');
+    met.add(names(all[0]).sort().join(''));
+    await winAsX(all, all[0]);
+  }
+  assert.equal(met.size, 6);
+  assert.equal(all[0].room.table.reduce((s, p) => s + p.pts, 0), 18);
+});
+
+test('xoay vòng: rời giữa ván bị thua, thiếu người thì chờ, có người vào thì chạy tiếp', async (t) => {
+  const { client } = await setup(t, { gapMs: 30 });
+  const [a, b] = await group(client, 'king', ['A', 'B']);
+  const v = await client('V');
+  v.send({ t: 'join', code: a.room.code, watch: true });
+  await v.until(() => v.room?.watchers.length === 1);
+  b.send({ t: 'leave' });
+  await a.until(() => a.room.status === 'waiting');
+  assert.deepEqual(names(a), ['A', undefined]);
+  assert.deepEqual(a.room.table.map((p) => [p.name, p.win, p.loss, p.gone]), [['A', 1, 0, false], ['B', 0, 1, true]]);
+  v.send({ t: 'sit' });
+  await a.until(() => a.room.status === 'playing');
+  assert.deepEqual(names(a), ['V', 'A']);
+  await winAsX([a, v], a);
+  a.send({ t: 'stand' });
+  await v.until(() => v.room.status === 'waiting');
+  assert.deepEqual(v.room.watchers.map((w) => w.name), ['A']);
+  a.send({ t: 'leave' });
+  v.send({ t: 'leave' });
+  await v.until(() => v.lobby?.rooms.length === 0);
+});
+
+test('chơi nhanh không ghép vào phòng xoay vòng; cỡ bàn tùy chọn từ 10 tới 50', async (t) => {
+  const { client } = await setup(t);
+  const a = await client('A'), b = await client('B');
+  a.send({ t: 'create', mode: 'round', size: 50 });
+  await a.until(() => a.room);
+  assert.equal(a.room.size, 50);
+  b.send({ t: 'quick' });
+  await b.until(() => b.room);
+  assert.notEqual(b.room.code, a.room.code);
+  for (const [size, want] of [[10, 10], [23, 23], [9, 15], [51, 15], [12.5, 15]]) {
+    b.room = null;
+    b.send({ t: 'create', size });
+    await b.until(() => b.room);
+    assert.equal(b.room.size, want);
+  }
 });

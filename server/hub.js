@@ -1,9 +1,12 @@
 // Trạng thái phòng chơi và giao thức WebSocket. Server là nơi quyết định mọi nước đi hợp lệ.
 import { randomBytes, randomInt } from 'node:crypto';
-import { findWin, SIZES } from '../public/shared/rules.js';
+import { findWin, MIN_SIZE, MAX_SIZE } from '../public/shared/rules.js';
 
 const LEVELS = ['easy', 'medium', 'hard'];
 const TIMERS = [0, 30, 60];
+// duel: hai người. king: thắng ở lại, thua xuống cuối hàng. round: lần lượt ai cũng gặp ai.
+const MODES = ['duel', 'king', 'round'];
+const MAX_PLAYERS = 20;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const BOT_ID = 'bot';
 
@@ -11,8 +14,8 @@ const cleanText = (v, max) =>
   (typeof v === 'string' ? v : '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
 
 export class Hub {
-  constructor({ graceMs = 60_000, maxRooms = 500, maxUsers = 2000, timeUnit = 1000 } = {}) {
-    Object.assign(this, { graceMs, maxRooms, maxUsers, timeUnit });
+  constructor({ graceMs = 60_000, maxRooms = 500, maxUsers = 2000, timeUnit = 1000, gapMs = 6000 } = {}) {
+    Object.assign(this, { graceMs, maxRooms, maxUsers, timeUnit, gapMs });
     this.users = new Map(); // token -> user
     this.rooms = new Map(); // code -> room
     this.lobbyTimer = null;
@@ -60,7 +63,7 @@ export class Hub {
     this.send(user, { t: 'welcome', id: user.id, name: user.name, room: user.room?.code ?? null });
     if (user.room) {
       this.send(user, { t: 'chatlog', log: user.room.chat });
-      this.sync(user.room);
+      if (!this.poke(user.room)) this.sync(user.room);
     } else this.send(user, this.lobbyState());
     this.lobbyChanged();
     return user;
@@ -103,6 +106,7 @@ export class Hub {
     switch (m.t) {
       case 'chat': return this.say(user, m.text);
       case 'sit': return this.sit(user, room);
+      case 'stand': return this.stand(user, room);
     }
     if (seat < 0) return;
     switch (m.t) {
@@ -127,7 +131,7 @@ export class Hub {
     if (!name || name === user.name) return;
     user.name = name;
     if (user.room) {
-      for (const s of user.room.seats) if (s?.id === user.id) s.name = name;
+      for (const s of [...user.room.seats, ...user.room.table]) if (s?.id === user.id) s.name = name;
       this.sync(user.room);
     }
     this.lobbyChanged();
@@ -143,13 +147,16 @@ export class Hub {
     const bot = LEVELS.includes(m.bot) ? m.bot : null;
     const room = {
       code, bot,
-      size: SIZES.includes(m.size) ? m.size : 15,
+      mode: !bot && MODES.includes(m.mode) ? m.mode : 'duel',
+      size: Number.isInteger(m.size) && m.size >= MIN_SIZE && m.size <= MAX_SIZE ? m.size : 15,
       block2: m.block2 !== false,
       timer: !bot && TIMERS.includes(m.timer) ? m.timer : 0,
       private: m.private === true,
       members: new Set(), seats: [null, null], chat: [],
       status: 'waiting', turn: 0, moves: [], board: null, ver: 0,
       result: null, undo: null, votes: new Set(), clock: null, deadline: 0,
+      // Chỉ dùng cho phòng xoay vòng: queue là thứ tự ưu tiên của mọi người đang tham gia
+      table: [], queue: [], meets: new Map(), last: null, next: null, nextAt: 0,
     };
     this.rooms.set(code, room);
     const side = m.side === 'O' ? 1 : m.side === 'random' ? randomInt(2) : 0;
@@ -160,7 +167,7 @@ export class Hub {
 
   quick(user) {
     for (const r of this.rooms.values()) {
-      if (r.private || r.bot || r === user.room || r.status === 'playing') continue;
+      if (r.private || r.bot || r.mode !== 'duel' || r === user.room || r.status === 'playing') continue;
       const seated = r.seats.filter(Boolean);
       if (seated.length === 1 && this.online(r, seated[0].id)) return this.join(user, r.code, false);
     }
@@ -177,7 +184,8 @@ export class Hub {
       this.leave(user);
       this.enter(user, room);
     }
-    if (!watch && room.seats.includes(null) && !room.seats.some((s) => s?.id === user.id)) this.sit(user, room);
+    if (!watch && room.mode !== 'duel') this.sit(user, room);
+    else if (!watch && room.seats.includes(null) && !room.seats.some((s) => s?.id === user.id)) this.sit(user, room);
     else this.sync(room);
   }
 
@@ -200,14 +208,16 @@ export class Hub {
       room.seats[seat] = null;
       room.votes.clear();
     }
+    if (room.mode !== 'duel') this.dropPlayer(room, user.id);
     // Phòng chỉ còn người đã mất kết nối thì đóng luôn
     if (![...room.members].some((u) => u.ws)) this.close(room);
-    else this.sync(room);
+    else if (!this.poke(room)) this.sync(room);
     this.lobbyChanged();
   }
 
   close(room) {
     clearTimeout(room.clock);
+    clearTimeout(room.next);
     this.rooms.delete(room.code);
     for (const u of room.members) {
       u.room = null;
@@ -217,6 +227,7 @@ export class Hub {
   }
 
   sit(user, room, want) {
+    if (room.mode !== 'duel') return this.addPlayer(user, room);
     if (room.seats.some((s) => s?.id === user.id)) return;
     const seat = want ?? room.seats.indexOf(null);
     if (seat < 0 || room.seats[seat]) return this.fail(user, 'Phòng đã đủ hai người chơi.');
@@ -224,6 +235,115 @@ export class Hub {
     if (room.seats.every(Boolean)) this.start(room);
     this.sync(room);
     this.lobbyChanged();
+  }
+
+  // ---------- phòng xoay vòng ----------
+
+  addPlayer(user, room) {
+    if (!room.queue.includes(user.id)) {
+      if (room.queue.length >= MAX_PLAYERS) this.fail(user, `Phòng đã đủ ${MAX_PLAYERS} người chơi, bạn vẫn xem được.`);
+      else {
+        room.queue.push(user.id);
+        const row = room.table.find((p) => p.id === user.id);
+        if (row) row.gone = false;
+        else room.table.push({ id: user.id, name: user.name, win: 0, draw: 0, loss: 0, x: 0, gone: false });
+      }
+    }
+    if (!this.poke(room)) this.sync(room);
+    this.lobbyChanged();
+  }
+
+  stand(user, room) {
+    if (room.mode === 'duel' || !room.queue.includes(user.id)) return;
+    const seat = room.seats.findIndex((s) => s?.id === user.id);
+    if (seat >= 0 && room.status === 'playing') return this.fail(user, 'Đánh xong ván này rồi hãy nghỉ nhé.');
+    if (seat >= 0 && room.status === 'waiting') room.seats[seat] = null;
+    this.dropPlayer(room, user.id);
+    if (!this.poke(room)) this.sync(room);
+    this.lobbyChanged();
+  }
+
+  // Người đã đánh vẫn giữ dòng trong bảng xếp hạng sau khi rời đi
+  dropPlayer(room, id) {
+    room.queue = room.queue.filter((q) => q !== id);
+    const row = room.table.find((p) => p.id === id);
+    if (!row) return;
+    row.gone = true;
+    if (!(row.win + row.draw + row.loss)) room.table = room.table.filter((p) => p !== row);
+  }
+
+  // Phòng đang thiếu người: thử ghép lại. Trả về true nếu đã xử lý (và đã đồng bộ).
+  poke(room) {
+    if (room.mode === 'duel' || room.status !== 'waiting') return false;
+    this.nextRound(room);
+    return true;
+  }
+
+  meetKey(a, b) { return a < b ? `${a} ${b}` : `${b} ${a}`; }
+
+  // Cặp sẽ đánh kế tiếp trong số những người đang online
+  pick(room) {
+    const ready = room.queue.filter((id) => this.online(room, id));
+    if (ready.length < 2) return null;
+    if (room.mode === 'king') return ready.slice(0, 2);
+    let best = null, cost = Infinity;
+    for (let j = 1; j < ready.length; j++) for (let i = 0; i < j; i++) {
+      // Ưu tiên cặp ít gặp nhau nhất, sau đó tới người chờ lâu nhất
+      const c = (room.meets.get(this.meetKey(ready[i], ready[j])) ?? 0) * 1000 + i + j;
+      if (c < cost) { cost = c; best = [ready[i], ready[j]]; }
+    }
+    return best;
+  }
+
+  nextRound(room) {
+    clearTimeout(room.next);
+    room.next = null;
+    room.nextAt = 0;
+    const row = (id) => room.table.find((p) => p.id === id);
+    const seat = (id) => id && { id, name: row(id).name, score: this.points(row(id)) };
+    const pair = this.pick(room);
+    if (!pair) {
+      const alone = room.queue.find((id) => this.online(room, id));
+      Object.assign(room, { status: 'waiting', seats: [seat(alone) ?? null, null], moves: [], board: null, turn: 0, result: null, undo: null, ver: room.ver + 1 });
+      this.sync(room);
+      return this.lobbyChanged();
+    }
+    const [a, b] = pair;
+    let sides = pair;
+    if (room.last?.includes(a) && room.last.includes(b)) sides = [room.last[1], room.last[0]];
+    else if (room.mode === 'king') { if (room.last?.includes(a)) sides = [b, a]; } // Người mới vào được đi trước
+    else if (row(b).x < row(a).x) sides = [b, a];
+
+    const rest = room.queue.filter((id) => id !== a && id !== b);
+    room.queue = room.mode === 'king' ? [a, b, ...rest] : [...rest, a, b];
+    const key = this.meetKey(a, b);
+    room.meets.set(key, (room.meets.get(key) ?? 0) + 1);
+    row(sides[0]).x++;
+    room.last = sides;
+    room.seats = sides.map(seat);
+    this.start(room);
+    this.sync(room);
+    this.lobbyChanged();
+  }
+
+  points(row) { return row.win * 3 + row.draw; }
+
+  // Ghi kết quả vào bảng và hẹn giờ ván sau
+  record(room, winner) {
+    room.seats.forEach((s, i) => {
+      const row = room.table.find((p) => p.id === s?.id);
+      if (!row) return;
+      row[winner < 0 ? 'draw' : winner === i ? 'win' : 'loss']++;
+      s.score = this.points(row);
+    });
+    if (room.mode === 'king') {
+      const [x, o] = room.seats.map((s) => s?.id);
+      const out = winner < 0 ? [x, o] : [winner ? x : o];
+      room.queue = [...room.queue.filter((id) => !out.includes(id)), ...out.filter((id) => room.queue.includes(id))];
+    }
+    room.nextAt = Date.now() + this.gapMs;
+    room.next = setTimeout(() => this.nextRound(room), this.gapMs);
+    room.next.unref();
   }
 
   // ---------- ván đấu ----------
@@ -270,7 +390,8 @@ export class Hub {
     room.undo = null;
     room.ver++;
     this.arm(room);
-    if (winner >= 0 && room.seats[winner]) room.seats[winner].score++;
+    if (room.mode !== 'duel') this.record(room, winner);
+    else if (winner >= 0 && room.seats[winner]) room.seats[winner].score++;
     this.sync(room);
     this.lobbyChanged();
   }
@@ -306,7 +427,7 @@ export class Hub {
   }
 
   rematch(room, user) {
-    if (room.status !== 'over' || !room.seats.every(Boolean)) return;
+    if (room.mode !== 'duel' || room.status !== 'over' || !room.seats.every(Boolean)) return;
     room.votes.add(user.id);
     if (room.seats.every((s) => s.id === BOT_ID || room.votes.has(s.id))) {
       room.seats.reverse(); // Đổi bên sau mỗi ván
@@ -335,23 +456,36 @@ export class Hub {
   }
 
   sync(room) {
-    const seated = new Set(room.seats.map((s) => s?.id));
+    const seated = new Set([...room.seats.map((s) => s?.id), ...room.queue]);
     const state = {
-      t: 'room', code: room.code, size: room.size, block2: room.block2, timer: room.timer, bot: room.bot, private: room.private,
+      t: 'room', code: room.code, mode: room.mode, size: room.size, block2: room.block2, timer: room.timer, bot: room.bot, private: room.private,
       status: room.status, turn: room.turn, moves: room.moves, ver: room.ver, result: room.result, undo: room.undo,
       votes: room.seats.map((s) => !!s && room.votes.has(s.id)),
       left: room.deadline ? Math.max(0, room.deadline - Date.now()) : null,
       seats: room.seats.map((s) => s && { ...s, online: this.online(room, s.id) }),
       watchers: [...room.members].filter((u) => u.ws && !seated.has(u.id)).map((u) => ({ id: u.id, name: u.name })),
     };
+    if (room.mode !== 'duel') {
+      state.table = room.table
+        .map((p) => ({ id: p.id, name: p.name, win: p.win, draw: p.draw, loss: p.loss, pts: this.points(p), gone: p.gone, online: this.online(room, p.id) }))
+        .sort((a, b) => b.pts - a.pts || a.loss - b.loss || b.win - a.win);
+      state.nextIn = room.nextAt ? Math.max(0, room.nextAt - Date.now()) : null;
+      const name = (id) => room.table.find((p) => p.id === id).name;
+      if (room.status === 'playing' && room.mode === 'king') {
+        // Chưa biết ai thắng nên chỉ biết người sẽ vào thay
+        const up = room.queue.find((id) => !room.last.includes(id) && this.online(room, id));
+        state.upNext = up ? [name(up)] : [];
+      } else state.upNext = (this.pick(room) ?? []).map(name);
+    }
     for (const u of room.members) this.send(u, state);
   }
 
   lobbyState() {
     const rooms = [...this.rooms.values()].filter((r) => !r.private).slice(-60).reverse().map((r) => ({
-      code: r.code, size: r.size, block2: r.block2, timer: r.timer, bot: r.bot, status: r.status,
+      code: r.code, size: r.size, block2: r.block2, timer: r.timer, bot: r.bot, status: r.status, mode: r.mode, players: r.queue.length,
+      open: r.mode === 'duel' ? r.seats.includes(null) : r.queue.length < MAX_PLAYERS,
       seats: r.seats.map((s) => s && s.name),
-      watchers: [...r.members].filter((u) => u.ws && !r.seats.some((s) => s?.id === u.id)).length,
+      watchers: [...r.members].filter((u) => u.ws && !r.queue.includes(u.id) && !r.seats.some((s) => s?.id === u.id)).length,
     }));
     let online = 0;
     for (const u of this.users.values()) if (u.ws) online++;

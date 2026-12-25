@@ -93,6 +93,7 @@ export class Engine {
     this.ev = new Int32Array(2 * n);
     this.total = [0, 0];
     this.near = new Uint8Array(n);
+    this.busy = new Uint16Array(size); // Số quân nằm cách hàng này tối đa 5 hàng
     this.count = 0;
     this.h1 = 0;
     this.h2 = 0;
@@ -177,6 +178,8 @@ export class Engine {
       }
     }
     for (const q of this.nearList[i]) this.near[q] += sign;
+    const y = Math.floor(i / this.size);
+    for (let r = Math.max(0, y - 5); r <= Math.min(this.size - 1, y + 5); r++) this.busy[r] += sign;
     this.h1 ^= this.z1[c * n + i];
     this.h2 ^= this.z2[c * n + i];
     if (sign < 0) {
@@ -198,9 +201,13 @@ export class Engine {
   // Ô trống có thế mạnh nhất của màu c
   strongest(c) {
     let best = -1, max = -1;
+    const { size, board, cls, busy } = this;
     const off = c * this.n;
-    for (let i = 0; i < this.n; i++) {
-      if (this.board[i] === 0 && this.cls[off + i] > max) { max = this.cls[off + i]; best = i; }
+    for (let y = 0; y < size; y++) {
+      if (!busy[y]) continue;
+      for (let i = y * size, end = i + size; i < end; i++) {
+        if (board[i] === 0 && cls[off + i] > max) { max = cls[off + i]; best = i; }
+      }
     }
     return { cls: max, idx: best };
   }
@@ -210,7 +217,7 @@ export class Engine {
     const a = s * n, b = (1 - s) * n;
     const list = [];
     for (let i = 0; i < n; i++) {
-      if (board[i] || !near[i]) continue;
+      if (!near[i] || board[i]) continue;
       if (onlyThreats && cls[a + i] < FOUR && cls[b + i] < FOUR) continue;
       list.push({ i, v: order[a + i] * 1.15 + order[b + i] });
     }

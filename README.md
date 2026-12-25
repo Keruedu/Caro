@@ -9,7 +9,8 @@ Cờ caro online: chơi với người khác, đánh với máy, hoặc vào xem
 - **Nhiều người chơi:** ghép nhanh, tạo phòng công khai hoặc riêng tư, mời bằng link hay mã 5 ký tự.
 - **Khán giả:** xem trực tiếp mọi ván, chat, và vào thay khi có ghế trống. Link xem có dạng `/#MÃ-xem`.
 - **Đánh với máy:** ba mức dễ, vừa, khó.
-- Bàn 15 × 15 hoặc 20 × 20, luật chặn hai đầu hoặc tự do, 30 hoặc 60 giây mỗi nước.
+- **Phòng xoay vòng:** tối đa 20 người một phòng, tự ghép ván kế tiếp và có bảng xếp hạng (thắng 3 điểm, hòa 1). *Thắng ở lại*: thua xuống cuối hàng chờ. *Vòng tròn*: lần lượt ai cũng gặp ai.
+- Cỡ bàn tùy chọn từ 10 × 10 tới 50 × 50, phóng to và kéo được. Luật chặn hai đầu hoặc tự do, 30 hoặc 60 giây mỗi nước.
 - Xin đi lại, đầu hàng, ván mới (đổi bên), tính điểm, vào lại phòng khi rớt mạng trong 60 giây.
 
 ## Chạy trên máy
@@ -38,4 +39,4 @@ Server kiểm tra mọi nước đi. Riêng nước của máy do trình duyệt
 
 Bấm nút ở đầu trang, hoặc vào Render chọn **New > Blueprint** rồi trỏ tới repo này. Cấu hình nằm trong `render.yaml`.
 
-Phòng chơi nằm trong bộ nhớ, nên mỗi lần server khởi động lại thì các ván đang chơi sẽ mất. Gói free tự ngủ sau 15 phút không có ai dùng, và lần vào tiếp theo mất khoảng một phút để chạy lại.
+Phòng chơi và bảng xếp hạng nằm trong bộ nhớ, nên mỗi lần server khởi động lại thì sẽ mất. Gói free tự ngủ sau 15 phút không có ai dùng, và lần vào tiếp theo mất khoảng một phút để chạy lại.
