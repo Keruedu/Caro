@@ -231,10 +231,40 @@ function toast(text) {
 const SHAPES = ['<path d="M25 25 75 75M75 25 25 75"/>', '<circle cx="50" cy="50" r="28"/>'];
 function mark(side) {
   const t = document.createElement('template');
-  t.innerHTML = `<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><g class="edge" transform="translate(0 7)">${SHAPES[side]}</g>${SHAPES[side]}</svg>`;
+  const s = SHAPES[side];
+  t.innerHTML = `<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><g class="shade" transform="translate(2 13)">${s}</g><g class="edge" transform="translate(0 8)">${s}</g><g stroke="url(#glaze-${'xo'[side]})">${s}</g><path class="shine" d="${SHINE[side]}"/></svg>`;
   return t.content.firstChild;
 }
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Quân rơi xuống: nảy nhẹ và tung chút bụi quanh ô
+function drop(cell) {
+  cell.querySelector('.mark')?.classList.add('drop');
+  if (calm() || cell.offsetWidth < 16) return;
+  const dust = el('span', { className: 'dust' });
+  for (let i = 0; i < 9; i++) {
+    const bit = el('i');
+    bit.style.cssText = `--a:${i * 40 + Math.random() * 30}deg;--d:${50 + Math.random() * 28}cqw;--w:${5 + Math.random() * 8}cqw`;
+    dust.append(bit);
+  }
+  cell.append(dust);
+  setTimeout(() => dust.remove(), 700);
+}
+
+// Vạch chạy qua các quân thắng
+function strike(board, size, line) {
+  board.querySelector('.strike')?.remove();
+  if (!line) return;
+  const at = (i) => [(i % size) + .5, Math.floor(i / size) + .5];
+  const [x1, y1] = at(Math.min(...line)), [x2, y2] = at(Math.max(...line));
+  const dx = Math.sign(x2 - x1) * .36, dy = Math.sign(y2 - y1) * .36;
+  const d = `M${x1 - dx} ${y1 - dy}L${x2 + dx} ${y2 + dy}`;
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="strike" viewBox="0 0 ${size} ${size}" aria-hidden="true"><path pathLength="1" d="${d}"/><path pathLength="1" d="${d}"/></svg>`;
+  board.append(t.content.firstChild);
+}
+
+const SHINE = ['M24 22 42 40M76 22 64 34', 'M20 45A31 31 0 0 1 45 19.5'];
 let cells = [], drawn = [], focusAt = 0, picked = -1, deadline = null, nextAt = null;
 
 function enterRoom(m) {
@@ -253,6 +283,7 @@ function enterRoom(m) {
   // Sang bàn khác trong phòng xoay vòng: xem lại từ đầu, không phát tiếng đánh của bàn đó
   const moved = before && before.no !== m.no;
   if (moved) unpick();
+  if (fresh || moved || m.status !== 'over') hideResult();
   drawRoom();
   if (before?.phase === 'running' && m.phase === 'done') {
     [523, 659, 784, 1047, 1319].forEach((f, i) => note(f, i * .12, .35));
@@ -298,19 +329,23 @@ function drawBoard() {
   const now = new Map(moves.map((i, k) => [i, k & 1]));
   for (const i of drawn) if (!now.has(i)) { cells[i].replaceChildren(); cells[i].className = 'cell'; label(i, null); }
   const line = new Set(result?.line);
+  const order = [...line].sort((a, b) => a - b);
   const last = moves.at(-1);
-  let order = 0;
+  const landed = moves.length === drawn.length + 1 && !cells[last].firstChild;
   for (const [i, side] of now) {
     const c = cells[i];
     if (!c.firstChild || !c.classList.contains('xo'[side])) { c.replaceChildren(mark(side)); label(i, side); }
     c.className = `cell ${'xo'[side]}${line.has(i) ? ' win' : i === last ? ' last' : ''}`;
-    if (line.has(i)) c.style.setProperty('--n', order++);
+    if (line.has(i)) c.style.setProperty('--n', order.indexOf(i));
   }
+  if (landed) drop(cells[last]);
+  if (!line.size || !$('board').querySelector('.strike')) strike($('board'), room.size, result?.line);
   drawn = moves;
   if (picked >= 0 && (now.has(picked) || !myTurn())) unpick();
   $('board').classList.toggle('done', line.size > 0);
   $('board').classList.toggle('can', myTurn());
   $('board').dataset.me = 'xo'[mySeat()] ?? '';
+  drawMap();
 }
 
 const myTurn = () => room?.status === 'playing' && room.turn === mySeat();
@@ -383,6 +418,7 @@ function drawRoom() {
   drawCup();
   drawPodium(host);
   $('emotes').hidden = status === 'waiting';
+  drawResult(group);
   hint();
 }
 
@@ -426,6 +462,7 @@ function drawRanking(group) {
 function tick() {
   if (!room) return;
   if (nextAt && $('count')) $('count').textContent = `Ghép ván mới trong ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))} giây`;
+  if (nextAt && !$('result').hidden) $('result-note').textContent = $('count').textContent;
   const bar = $('bar');
   if (!bar || deadline === null) return;
   const left = Math.max(0, deadline - Date.now());
@@ -443,21 +480,30 @@ let zoom = 1;
 // Phóng tối đa tới khi ô rộng khoảng 60px
 const maxZoom = () => Math.max(2, Math.ceil(60 / (box.clientWidth / room.size)));
 const box = $('scroll');
-function setZoom(z, keep = true) {
-  z = Math.min(maxZoom(), Math.max(1, z));
-  // Giữ nguyên điểm đang ở giữa khung
-  const cx = (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth, cy = (box.scrollTop + box.clientHeight / 2) / box.scrollHeight;
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+const clampZoom = (z) => Math.min(maxZoom(), Math.max(1, z));
+const center = () => [box.clientWidth / 2, box.clientHeight / 2];
+// Giữ nguyên điểm trên bàn đang nằm ở from (tọa độ trong khung), đưa nó tới to
+function setZoom(z, from = center(), to = from) {
+  z = clampZoom(z);
+  const side = box.clientWidth * zoom;
+  const cx = (box.scrollLeft + from[0]) / side, cy = (box.scrollTop + from[1]) / side;
   zoom = z;
   box.classList.toggle('zoomed', z > 1);
   $('board').style.width = `${z * 100}%`;
-  if (keep) box.scrollTo(cx * box.scrollWidth - box.clientWidth / 2, cy * box.scrollHeight - box.clientHeight / 2);
-  $('zoom-out').disabled = $('zoom-fit').disabled = z === 1;
+  $('board').classList.toggle('fine', cells[0]?.offsetWidth < 16);
+  box.scrollTo(cx * box.clientWidth * z - to[0], cy * box.clientWidth * z - to[1]);
+  $('zoom-out').disabled = z === 1;
+  // Màn hình cảm ứng không có nút + và −, nên nút này đổi qua lại giữa hai mức
+  $('zoom-fit').disabled = z === 1 && !coarse();
+  $('zoom-fit').textContent = z === 1 && coarse() ? 'Phóng to' : 'Vừa khung';
   $('zoom-in').disabled = z === maxZoom();
   hint();
+  drawMap();
 }
 // Bàn lớn thì mở sẵn ở mức ô đủ to để nhìn và bấm
 function autoZoom() {
-  setZoom(1, false);
+  setZoom(1);
   const cell = box.clientWidth / room.size;
   if (cell < 24) setZoom(Math.ceil((26 / cell) * 4) / 4);
   const at = room.moves.at(-1);
@@ -470,7 +516,7 @@ function reveal(i, always) {
   if (!always && x >= pad && y >= pad && x + 2 * pad <= box.clientWidth && y + 2 * pad <= box.clientHeight) return;
   box.scrollTo({
     left: c.offsetLeft + pad / 2 - box.clientWidth / 2, top: c.offsetTop + pad / 2 - box.clientHeight / 2,
-    behavior: always || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    behavior: always || calm() ? 'auto' : 'smooth',
   });
 }
 $('zoom-in').onclick = () => {
@@ -479,7 +525,92 @@ $('zoom-in').onclick = () => {
   else setZoom(zoom * 1.4);
 };
 $('zoom-out').onclick = () => setZoom(zoom / 1.4 < 1.1 ? 1 : zoom / 1.4);
-$('zoom-fit').onclick = () => setZoom(1);
+$('zoom-fit').onclick = () => {
+  if (zoom > 1) return setZoom(1);
+  if (box.clientWidth / room.size < 24) autoZoom();
+  else setZoom(2);
+};
+
+// Chụm hai ngón: trong lúc chụm chỉ co giãn hình cho mượt, nhấc tay mới dàn lại bàn
+let pinch = null;
+const inBox = (x, y) => { const r = box.getBoundingClientRect(); return [x - r.left - box.clientLeft, y - r.top - box.clientTop]; };
+const span = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+const middle = ([a, b]) => inBox((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+function endPinch() {
+  if (!pinch) return;
+  const { z, from, to } = pinch;
+  pinch = null;
+  $('board').style.transform = $('board').style.transformOrigin = '';
+  setZoom(z < 1.08 ? 1 : z, from, to);
+}
+box.addEventListener('touchstart', (e) => {
+  if (e.touches.length !== 2) return endPinch();
+  e.preventDefault();
+  unpick();
+  const from = middle(e.touches);
+  pinch = { gap: span(e.touches), base: zoom, z: zoom, from, to: from };
+  $('board').style.transformOrigin = `${box.scrollLeft + from[0]}px ${box.scrollTop + from[1]}px`;
+}, { passive: false });
+box.addEventListener('touchmove', (e) => {
+  if (!pinch || e.touches.length !== 2) return;
+  if (e.cancelable) e.preventDefault();
+  pinch.z = clampZoom(pinch.base * span(e.touches) / pinch.gap);
+  pinch.to = middle(e.touches);
+  $('board').style.transform = `translate(${pinch.to[0] - pinch.from[0]}px, ${pinch.to[1] - pinch.from[1]}px) scale(${pinch.z / pinch.base})`;
+}, { passive: false });
+for (const type of ['touchend', 'touchcancel']) box.addEventListener(type, endPinch);
+box.addEventListener('gesturestart', (e) => e.preventDefault()); // Safari
+// Chụm trên bàn di chuột tới trình duyệt dưới dạng cuộn kèm Ctrl
+box.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  setZoom(zoom * Math.exp(-Math.max(-50, Math.min(50, e.deltaY)) * .01), inBox(e.clientX, e.clientY));
+}, { passive: false });
+
+// ---------- bản đồ thu nhỏ ----------
+
+const map = $('map');
+let mapQueued = false;
+function drawMap() {
+  if (mapQueued) return;
+  mapQueued = true;
+  requestAnimationFrame(() => { mapQueued = false; paintMap(); });
+}
+function paintMap() {
+  map.hidden = !room || zoom === 1 || room.size < 30;
+  if (map.hidden) return;
+  const side = map.clientWidth, px = Math.round(side * devicePixelRatio);
+  if (map.width !== px) map.width = map.height = px;
+  // Tránh sang góc đối diện để không che mất góc dưới bên phải của bàn
+  const rest = [box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
+  map.classList.toggle('flip', box.scrollLeft > rest[0] / 2 && box.scrollTop > rest[1] / 2);
+  const g = map.getContext('2d'), unit = px / room.size, dot = Math.max(unit, 3 * devicePixelRatio);
+  g.fillStyle = '#f4faf6';
+  g.fillRect(0, 0, px, px);
+  const put = (i, color, d) => {
+    g.fillStyle = color;
+    g.fillRect(((i % room.size) + .5) * unit - d / 2, (Math.floor(i / room.size) + .5) * unit - d / 2, d, d);
+  };
+  const { moves } = room;
+  if (moves.length) put(moves.at(-1), '#ffc83a', dot * 3);
+  moves.forEach((i, k) => put(i, k & 1 ? '#1f5bb0' : '#e5432d', dot));
+  const at = px / box.scrollWidth, w = box.clientWidth * at, x = box.scrollLeft * at, y = box.scrollTop * at;
+  g.fillStyle = 'rgba(10, 58, 59, .16)';
+  g.beginPath();
+  g.rect(0, 0, px, px);
+  g.rect(x, y, w, w);
+  g.fill('evenodd');
+  g.lineWidth = 2 * devicePixelRatio;
+  g.strokeStyle = '#0a3a3b';
+  g.strokeRect(x + g.lineWidth / 2, y + g.lineWidth / 2, w - g.lineWidth, w - g.lineWidth);
+}
+box.addEventListener('scroll', drawMap, { passive: true });
+function jump(e) {
+  const r = map.getBoundingClientRect();
+  box.scrollTo((e.clientX - r.left) / r.width * box.scrollWidth - box.clientWidth / 2, (e.clientY - r.top) / r.height * box.scrollHeight - box.clientHeight / 2);
+}
+map.onpointerdown = (e) => { map.setPointerCapture(e.pointerId); jump(e); };
+map.onpointermove = (e) => { if (map.hasPointerCapture(e.pointerId)) jump(e); };
 
 // Kéo bàn bằng chuột (cảm ứng thì trình duyệt tự cuộn)
 let drag = null, dragged = false;
@@ -498,9 +629,12 @@ addEventListener('pointermove', (e) => {
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => { drag = null; box.classList.remove('dragging'); });
 
 // Ô quá nhỏ trên màn hình cảm ứng: chạm hai lần để khỏi đánh nhầm
-const tiny = () => matchMedia('(pointer: coarse)').matches && cells[0]?.offsetWidth < 32;
-function hint() { $('tap-hint').hidden = !(tiny() && mySeat() >= 0 && room.status === 'playing'); }
-window.addEventListener('resize', () => { if (room) hint(); });
+const tiny = () => coarse() && cells[0]?.offsetWidth < 32;
+function hint() {
+  $('tap-hint').hidden = !(coarse() && room.status === 'playing');
+  $('tap-hint').textContent = `${tiny() && mySeat() >= 0 ? 'Chạm một lần để chọn ô, chạm lần nữa để đánh. ' : ''}Chụm hai ngón để phóng to.`;
+}
+window.addEventListener('resize', () => { if (room) setZoom(zoom); });
 function unpick() { cells[picked]?.classList.remove('pick'); picked = -1; }
 
 $('board').onclick = (e) => {
@@ -552,7 +686,8 @@ function askBot() {
   worker.postMessage({ size: room.size, block2: room.block2, moves: room.moves, level: room.bot, ver: room.ver });
 }
 
-$('rematch').onclick = () => send({ t: 'rematch' });
+$('rematch').onclick = $('result-again').onclick = () => send({ t: 'rematch' });
+$('result-close').onclick = () => { hideResult(); $('result').hidden = true; };
 $('sit').onclick = () => send({ t: 'sit' });
 $('stand').onclick = () => send({ t: 'stand' });
 $('undo').onclick = () => send({ t: 'undo' });
@@ -622,7 +757,29 @@ function drawCup() {
     return col;
   }));
 }
-$('see-cup').onclick = () => $('cup').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+$('see-cup').onclick = () => $('cup').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' });
+
+// Bảng kết quả hiện sau khi vạch thắng chạy xong
+let resultOn = false, resultTimer;
+function hideResult() { clearTimeout(resultTimer); resultOn = false; }
+function drawResult(group) {
+  $('result').hidden = !(resultOn && room.status === 'over');
+  if ($('result').hidden) return;
+  const { seats, result: { winner, reason }, votes } = room, seat = mySeat();
+  $('result').classList.toggle('lost', seat >= 0 && winner === 1 - seat);
+  $('result-h').textContent = winner < 0 ? 'Hòa' : seat < 0 ? `${seats[winner]?.name ?? 'XO'[winner]} thắng` : winner === seat ? 'Bạn thắng!' : 'Bạn thua';
+  const by = { five: 'Đủ năm quân một hàng', resign: 'Đối thủ đầu hàng', timeout: 'Đối thủ hết giờ', left: 'Đối thủ rời phòng' };
+  const lost = { five: 'Đối thủ đủ năm quân một hàng', resign: 'Bạn đã đầu hàng', timeout: 'Bạn hết giờ', left: 'Bạn đã rời ván' };
+  $('result-why').textContent = `${winner < 0 ? 'Kín bàn rồi' : (seat >= 0 && winner !== seat ? lost : by)[reason]}, sau ${room.moves.length} nước`;
+  $('result-score').replaceChildren(...[0, 1].map((i) => el('div', { className: `side-${'xo'[i]}${winner === i ? ' best' : ''}` },
+    el('span', { className: `tile ${'xo'[i]}` }, mark(i)), el('b', { textContent: seats[i]?.name ?? 'Đã rời phòng' }),
+    el('strong', { textContent: seats[i]?.score ?? '' }), el('small', { textContent: group && room.mode !== 'cup' ? 'điểm' : 'ván thắng' }))));
+  $('result-note').textContent = seat >= 0 && !room.bot && votes[1 - seat] && !votes[seat] ? 'Đối thủ muốn chơi ván mới' : '';
+  $('result-again').hidden = $('rematch').hidden;
+  $('result-again').disabled = $('rematch').disabled;
+  $('result-again').textContent = $('rematch').textContent;
+  tick();
+}
 
 function drawPodium(host) {
   $('podium').hidden = !(room.tour && room.phase === 'done' && room.status === 'waiting');
@@ -700,19 +857,27 @@ const startSound = () => [392, 523].forEach((f, i) => note(f, i * .1, .14));
 
 function react(before) {
   if (room.moves.length > before.moves.length) {
-    reveal(room.moves.at(-1));
+    reveal(room.result?.line ? [...room.result.line].sort((a, b) => a - b)[2] : room.moves.at(-1));
     note(room.moves.length % 2 ? 420 : 330, 0, .09);
   }
   if (before.status !== 'playing' && room.status === 'playing') startSound();
   if (before.status !== 'playing' || room.status !== 'over') return;
-  const { winner } = room.result, seat = mySeat();
+  const { winner, line } = room.result, seat = mySeat();
+  if (line && !calm()) $('board').closest('.frame').animate(
+    [0, -5, 5, -4, 3, -1, 0].map((x) => ({ transform: `translate(${x}px, ${Math.abs(x) / 2}px)` })), { duration: 380, delay: 480 });
+  hideResult();
+  resultTimer = setTimeout(() => {
+    if (room?.status !== 'over') return;
+    resultOn = true;
+    drawRoom();
+    if (winner >= 0 && winner === seat) confetti(winner);
+  }, line ? 1500 : 500);
   if (seat >= 0 && winner === 1 - seat) return [330, 262, 196].forEach((f, i) => note(f, .15 + i * .16, .25));
   [523, 659, 784, 1047].forEach((f, i) => note(f, .15 + i * .11, .3));
-  if (winner >= 0 && winner === seat) confetti(winner);
 }
 
 function confetti(side) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (calm()) return;
   const box = el('div', { className: 'confetti' });
   for (let i = 0; i < 28; i++) {
     const bit = el('span', { className: 'xo'[i % 4 ? side : 1 - side] }, mark(i % 4 ? side : 1 - side));
@@ -735,7 +900,7 @@ function demo() {
   box.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
   box.replaceChildren(...tiles);
   let moves = [60, 48];
-  const draw = (i, side) => { tiles[i].replaceChildren(mark(side)); tiles[i].className = `cell ${'xo'[side]}`; };
+  const draw = (i, side, fall) => { tiles[i].replaceChildren(mark(side)); tiles[i].className = `cell ${'xo'[side]}`; if (fall) drop(tiles[i]); };
   const reset = () => {
     tiles.forEach((c) => { c.replaceChildren(); c.className = 'cell'; });
     box.classList.remove('done');
@@ -744,10 +909,11 @@ function demo() {
     let b = spot();
     while (b === a) b = spot();
     moves = [a, b];
-    moves.forEach(draw);
+    moves.forEach((i, k) => draw(i, k));
+    strike(box, size, null);
   };
   reset();
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = calm();
   if (still) { for (const [i, side] of [[61, 0], [49, 1], [72, 0], [37, 1], [50, 0], [71, 1]]) if (!moves.includes(i)) draw(i, side); return; }
   const w = new Worker('/bot-worker.js', { type: 'module' });
   const ask = () => {
@@ -761,9 +927,10 @@ function demo() {
     if (board[i] !== 0) { reset(); return setTimeout(ask, 700); }
     board[i] = side + 1;
     moves.push(i);
-    draw(i, side);
+    draw(i, side, true);
     const line = findWin(board, size, i, true);
-    line?.forEach((c, n) => { tiles[c].classList.add('win'); tiles[c].style.setProperty('--n', n); });
+    if (line) strike(box, size, line);
+    line?.sort((a, b) => a - b).forEach((c, n) => { tiles[c].classList.add('win'); tiles[c].style.setProperty('--n', n); });
     box.classList.toggle('done', !!line);
     if (line || moves.length > 70) setTimeout(() => { reset(); ask(); }, 3000);
     else setTimeout(ask, 650);
