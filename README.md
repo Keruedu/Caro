@@ -1,0 +1,41 @@
+# Caro
+
+Cờ caro online: chơi với người khác, đánh với máy, hoặc vào xem ván đang diễn ra.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/Keruedu/Caro)
+
+## Tính năng
+
+- **Nhiều người chơi:** ghép nhanh, tạo phòng công khai hoặc riêng tư, mời bằng link hay mã 5 ký tự.
+- **Khán giả:** xem trực tiếp mọi ván, chat, và vào thay khi có ghế trống. Link xem có dạng `/#MÃ-xem`.
+- **Đánh với máy:** ba mức dễ, vừa, khó.
+- Bàn 15 × 15 hoặc 20 × 20, luật chặn hai đầu hoặc tự do, 30 hoặc 60 giây mỗi nước.
+- Xin đi lại, đầu hàng, ván mới (đổi bên), tính điểm, vào lại phòng khi rớt mạng trong 60 giây.
+
+## Chạy trên máy
+
+Cần Node.js 20 trở lên.
+
+```sh
+npm install
+npm start      # http://localhost:3000
+npm test
+```
+
+## Cấu trúc
+
+| Đường dẫn | Vai trò |
+| --- | --- |
+| `server/index.js` | HTTP, file tĩnh, WebSocket |
+| `server/hub.js` | Phòng chơi, lượt đi, đồng hồ, khán giả, chat |
+| `public/shared/rules.js` | Luật thắng, dùng chung cho server và trình duyệt |
+| `public/shared/ai.js` | Máy đánh, chạy trong Web Worker của người chơi |
+| `public/app.js` | Giao diện |
+
+Server kiểm tra mọi nước đi. Riêng nước của máy do trình duyệt người chơi tính để không tốn CPU server.
+
+## Deploy lên Render
+
+Bấm nút ở đầu trang, hoặc vào Render chọn **New > Blueprint** rồi trỏ tới repo này. Cấu hình nằm trong `render.yaml`.
+
+Phòng chơi nằm trong bộ nhớ, nên mỗi lần server khởi động lại thì các ván đang chơi sẽ mất. Gói free tự ngủ sau 15 phút không có ai dùng, và lần vào tiếp theo mất khoảng một phút để chạy lại.

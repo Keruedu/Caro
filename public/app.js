@@ -1,0 +1,527 @@
+import { findWin } from '/shared/rules.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+const LEVEL = { easy: 'dễ', medium: 'vừa', hard: 'khó' };
+const TITLE = document.title;
+
+// Trình duyệt có thể chặn storage (chế độ riêng tư), khi đó vẫn chơi được.
+const store = (area) => ({
+  get(k) { try { return window[area].getItem(k); } catch { return null; } },
+  set(k, v) { try { window[area].setItem(k, v); } catch { /* bỏ qua */ } },
+});
+const local = store('localStorage'), session = store('sessionStorage');
+
+let ws, me, room = null, retry = 0, lastSeen = 0, replaced = false, ready = false;
+let leaving = false; // Đã xin rời phòng: bỏ qua trạng thái phòng còn đang trên đường về
+let token = session.get('caro-token');
+if (!token) {
+  token = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  session.set('caro-token', token);
+}
+let name = local.get('caro-name') || `Khách ${100 + Math.floor(Math.random() * 900)}`;
+$('name').value = name;
+
+// ---------- kết nối ----------
+
+function connect() {
+  const sock = (ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
+  lastSeen = Date.now();
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'hello', token, name }));
+  sock.onmessage = (e) => {
+    if (sock !== ws) return;
+    lastSeen = Date.now();
+    receive(JSON.parse(e.data));
+  };
+  sock.onclose = (e) => {
+    if (sock !== ws) return;
+    ready = false;
+    if (e.code === 4001) {
+      replaced = true;
+      return net('Ván này đang mở ở một tab khác. Tải lại trang để chơi tiếp tại đây.');
+    }
+    if (retry > 0 || room) net('Mất kết nối, đang nối lại…');
+    setTimeout(connect, Math.min(8000, 500 * 2 ** retry++) * (0.75 + Math.random() / 2));
+  };
+}
+const send = (msg) => { if (ready && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
+function net(text) { $('net').hidden = !text; $('net').textContent = text || ''; }
+
+setInterval(() => {
+  if (replaced || !ready) return;
+  if (Date.now() - lastSeen > 45_000) ws.close();
+  else send({ t: 'ping' });
+}, 20_000);
+
+function receive(m) {
+  switch (m.t) {
+    case 'welcome': {
+      me = m.id;
+      ready = true;
+      retry = 0;
+      net('');
+      botAsked = -1;
+      if (m.room && leaving) send({ t: 'leave' });
+      if (!m.room) {
+        leaving = false;
+        const wasIn = room;
+        room = null;
+        const want = fromHash();
+        if (want.code) send({ t: 'join', ...want });
+        else if (!wasIn) show();
+      }
+      return;
+    }
+    case 'lobby': leaving = false; if (!room) { drawLobby(m); show(); } return;
+    case 'room': if (!leaving) enterRoom(m); return;
+    case 'noroom': room = null; setHash(''); return show();
+    case 'chatlog': $('chat').replaceChildren(); m.log.forEach(addChat); return;
+    case 'chat': return addChat(m.msg);
+    case 'error': return toast(m.msg);
+  }
+}
+
+// ---------- điều hướng bằng hash: #MÃ để vào chơi, #MÃ-xem để xem ----------
+
+function fromHash() {
+  const [code, mode] = location.hash.slice(1).split('-');
+  return { code: code.toUpperCase(), watch: mode === 'xem' };
+}
+function setHash(h) {
+  if (location.hash.slice(1) !== h) history.pushState(null, '', h ? `#${h}` : location.pathname);
+}
+async function navigate() {
+  const want = fromHash();
+  if (room && want.code === room.code) return;
+  if (room && inGame()) {
+    const target = location.hash;
+    history.pushState(null, '', `#${room.code}`);
+    if (!(await confirmLeave())) return;
+    history.replaceState(null, '', target || location.pathname);
+  }
+  if (want.code) send({ t: 'join', ...want });
+  else if (room) exitRoom();
+}
+window.addEventListener('popstate', navigate);
+$('brand').onclick = (e) => { e.preventDefault(); if (room) leave(); };
+
+const mySeat = () => (room ? room.seats.findIndex((s) => s?.id === me) : -1);
+const inGame = () => room?.status === 'playing' && mySeat() >= 0;
+const confirmLeave = () => confirmBox('Rời ván đang chơi?', 'Rời phòng lúc này sẽ bị tính thua.', 'Rời phòng');
+async function leave() {
+  if (inGame() && !(await confirmLeave())) return;
+  setHash('');
+  exitRoom();
+}
+function exitRoom() {
+  room = null;
+  leaving = true;
+  send({ t: 'leave' });
+  show();
+}
+
+function show() {
+  $('lobby').hidden = !!room;
+  $('room').hidden = !room;
+  if (!room) document.title = TITLE;
+}
+
+// ---------- sảnh ----------
+
+function drawLobby({ rooms, online }) {
+  $('online').textContent = `${online} người online`;
+  $('no-rooms').hidden = rooms.length > 0;
+  $('rooms').replaceChildren(...rooms.map((r) => {
+    const who = (i) => el('span', { className: `who ${'xo'[i]}${r.seats[i] ? '' : ' free'}` }, el('span', { className: 'tile' }, mark(i)), el('span', { textContent: r.seats[i] ?? 'Ghế trống' }));
+    const info = [
+      { waiting: 'đang chờ', playing: 'đang chơi', over: 'vừa xong ván' }[r.status],
+      r.bot && `máy ${LEVEL[r.bot]}`, `${r.size} × ${r.size}`, r.block2 ? 'chặn hai đầu' : 'luật tự do',
+      r.timer && `${r.timer} giây`, r.watchers && `${r.watchers} người xem`,
+    ].filter(Boolean).join(', ');
+    const li = el('li', {}, el('div', { className: 'vs' }, who(0), who(1), el('small', { textContent: info })));
+    if (r.seats.includes(null)) li.append(el('button', { className: 'btn small solid', textContent: 'Vào chơi', onclick: () => send({ t: 'join', code: r.code }) }));
+    li.append(el('button', { className: 'btn small', textContent: 'Xem', onclick: () => send({ t: 'join', code: r.code, watch: true }) }));
+    return li;
+  }));
+}
+
+$('quick').onclick = () => send({ t: 'quick' });
+$('join').onsubmit = (e) => {
+  e.preventDefault();
+  send({ t: 'join', code: $('code').value, watch: e.submitter?.value === 'watch' });
+};
+$('name').onchange = () => {
+  const v = $('name').value.trim();
+  if (!v) { $('name').value = name; return; }
+  name = v;
+  local.set('caro-name', name);
+  send({ t: 'name', name });
+};
+$('name').onkeydown = (e) => { if (e.key === 'Enter') $('name').blur(); };
+
+for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => { const d = $(b.dataset.open); d.returnValue = ''; d.showModal(); };
+for (const d of [$('dlg-create'), $('dlg-bot')]) d.onclose = () => {
+  if (d.returnValue !== 'ok') return;
+  const f = new FormData(d.querySelector('form'));
+  send({
+    t: 'create', size: Number(f.get('size')), block2: f.get('rule') === 'block2', timer: Number(f.get('timer')),
+    private: f.has('private'), bot: f.get('bot'), side: f.get('side'),
+  });
+};
+
+function confirmBox(title, text, ok) {
+  const d = $('dlg-confirm');
+  if (d.open) return Promise.resolve(false);
+  $('confirm-title').textContent = title;
+  $('confirm-text').textContent = text;
+  $('confirm-ok').textContent = ok;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise((r) => { d.onclose = () => r(d.returnValue === 'ok'); });
+}
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4000);
+}
+
+// ---------- phòng ----------
+
+const SHAPES = ['<path d="M25 25 75 75M75 25 25 75"/>', '<circle cx="50" cy="50" r="28"/>'];
+function mark(side) {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><g class="edge" transform="translate(0 7)">${SHAPES[side]}</g>${SHAPES[side]}</svg>`;
+  return t.content.firstChild;
+}
+
+let cells = [], drawn = [], focusAt = 0, picked = -1, deadline = null;
+
+function enterRoom(m) {
+  const fresh = !room || room.code !== m.code;
+  const before = fresh ? null : room;
+  room = m;
+  deadline = m.left === null ? null : Date.now() + m.left;
+  if (fresh) {
+    buildBoard(m.size);
+    show();
+    if (fromHash().code !== m.code) setHash(m.code);
+    window.scrollTo(0, 0);
+  }
+  drawRoom();
+  if (before) react(before);
+  askBot();
+}
+
+function buildBoard(size) {
+  const b = $('board');
+  b.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  cells = [];
+  drawn = [];
+  picked = -1;
+  focusAt = (size >> 1) * (size + 1);
+  b.replaceChildren(...Array.from({ length: size }, (_, y) => {
+    const row = el('div', { className: 'row' });
+    row.setAttribute('role', 'row');
+    for (let x = 0; x < size; x++) {
+      const c = el('button', { className: 'cell', type: 'button', tabIndex: y * size + x === focusAt ? 0 : -1 });
+      c.setAttribute('role', 'gridcell');
+      c.dataset.i = y * size + x;
+      if ((x + y) % 2) c.dataset.alt = '';
+      cells.push(c);
+      row.append(c);
+    }
+    return row;
+  }));
+  cells.forEach((_, i) => label(i, null));
+}
+
+function label(i, side) {
+  const s = room.size;
+  cells[i].setAttribute('aria-label', `Hàng ${Math.floor(i / s) + 1}, cột ${(i % s) + 1}, ${side === null ? 'trống' : 'XO'[side]}`);
+}
+
+function drawBoard() {
+  const { moves, result } = room;
+  const now = new Map(moves.map((i, k) => [i, k & 1]));
+  for (const i of drawn) if (!now.has(i)) { cells[i].replaceChildren(); cells[i].className = 'cell'; label(i, null); }
+  const line = new Set(result?.line);
+  const last = moves.at(-1);
+  let order = 0;
+  for (const [i, side] of now) {
+    const c = cells[i];
+    if (!c.firstChild || !c.classList.contains('xo'[side])) { c.replaceChildren(mark(side)); label(i, side); }
+    c.className = `cell ${'xo'[side]}${line.has(i) ? ' win' : i === last ? ' last' : ''}`;
+    if (line.has(i)) c.style.setProperty('--n', order++);
+  }
+  drawn = moves;
+  if (picked >= 0 && (now.has(picked) || !myTurn())) unpick();
+  $('board').classList.toggle('done', line.size > 0);
+  $('board').classList.toggle('can', myTurn());
+  $('board').dataset.me = 'xo'[mySeat()] ?? '';
+}
+
+const myTurn = () => room?.status === 'playing' && room.turn === mySeat();
+
+function drawRoom() {
+  const seat = mySeat();
+  const { seats, status, result, bot } = room;
+  drawBoard();
+
+  $('players').replaceChildren(...[0, 1].map((i) => {
+    const s = seats[i];
+    const turn = status === 'playing' && room.turn === i;
+    const note = !s ? 'Đang chờ người chơi' : !s.online ? 'Mất kết nối' : s.id === 'bot' ? `Mức ${LEVEL[bot]}` : s.id === me ? 'Bạn' : i ? 'Cầm O' : 'Cầm X';
+    const won = status === 'over' && result.winner === i;
+    const p = el('div', { className: `player ${'xo'[i]}${turn ? ' turn' : ''}${won ? ' won' : ''}` }, el('span', { className: 'tile' }, mark(i)), el('b', { textContent: s?.name ?? 'Ghế trống' }), el('small', { textContent: note }));
+    const num = el('span', { className: 'num', textContent: s?.score ?? '' });
+    num.title = 'Số ván thắng';
+    p.append(num);
+    if (turn && room.timer) p.append(el('span', { className: 'bar', id: 'bar' }));
+    return p;
+  }));
+
+  const nm = (i) => seats[i]?.name ?? (i ? 'O' : 'X');
+  let text;
+  if (status === 'waiting') text = 'Đang chờ đối thủ';
+  else if (status === 'playing') {
+    text = seat < 0 ? `Bạn đang xem. Tới lượt ${nm(room.turn)}` : room.turn === seat ? 'Tới lượt bạn' : bot ? 'Máy đang nghĩ…' : `Chờ ${nm(room.turn)} đánh`;
+    if (room.undo === seat && seat >= 0) text = 'Đã xin đi lại, chờ đối thủ trả lời';
+  } else if (result.winner < 0) text = 'Hòa, kín bàn rồi!';
+  else {
+    const why = { five: 'đủ năm quân', resign: 'đối thủ đầu hàng', timeout: 'đối thủ hết giờ', left: 'đối thủ rời phòng' }[result.reason];
+    const lost = { five: 'Bạn thua ván này', resign: 'Bạn đã đầu hàng', timeout: 'Bạn thua vì hết giờ', left: 'Bạn thua ván này' }[result.reason];
+    text = seat < 0 ? `${'XO'[result.winner]} thắng: ${why}` : seat === result.winner ? `Bạn thắng: ${why}` : lost;
+    if (seat >= 0 && !bot && room.votes[1 - seat] && !room.votes[seat]) text += '. Đối thủ muốn chơi ván mới';
+  }
+  $('status').textContent = text;
+  $('status').className = `status${myTurn() ? ' mine' : ''}${status === 'over' ? ' over' : ''}`;
+  tick();
+  document.title = myTurn() ? `Tới lượt bạn | ${TITLE}` : TITLE;
+
+  const full = seats.every(Boolean);
+  $('rematch').hidden = !(status === 'over' && seat >= 0 && full);
+  $('rematch').disabled = room.votes[seat] === true;
+  $('rematch').textContent = room.votes[seat] ? 'Chờ đối thủ…' : 'Ván mới';
+  $('sit').hidden = seat >= 0 || full;
+  $('undo').hidden = $('resign').hidden = !(status === 'playing' && seat >= 0);
+  $('undo').disabled = room.moves.length <= seat || room.undo !== null;
+  $('ask').hidden = !(seat >= 0 && room.undo === 1 - seat);
+
+  $('wait').hidden = !(status === 'waiting' && seat >= 0);
+  $('room-code').textContent = $('wait-code').textContent = room.code;
+  $('room-rule').textContent = [room.block2 ? 'Luật chặn hai đầu' : 'Luật tự do', room.timer ? `${room.timer} giây mỗi nước` : 'không giới hạn giờ', room.private && 'phòng riêng'].filter(Boolean).join(', ');
+  $('copy-play').hidden = full || !$('wait').hidden;
+  $('watchers').textContent = room.watchers.length ? `Khán giả (${room.watchers.length}): ${room.watchers.map((w) => w.name + (w.id === me ? ' (bạn)' : '')).join(', ')}` : 'Chưa có khán giả';
+  hint();
+}
+
+function tick() {
+  const bar = $('bar');
+  if (!bar || deadline === null) return;
+  const left = Math.max(0, deadline - Date.now());
+  bar.style.width = `${(left / room.timer / 10)}%`;
+  bar.classList.toggle('low', left < 10_000);
+  bar.parentElement.querySelector('small').textContent = `Còn ${Math.ceil(left / 1000)} giây`;
+}
+setInterval(tick, 250);
+
+// ---------- đánh cờ ----------
+
+// Ô quá nhỏ trên màn hình cảm ứng: chạm hai lần để khỏi đánh nhầm
+const tiny = () => matchMedia('(pointer: coarse)').matches && cells[0]?.offsetWidth < 32;
+function hint() { $('tap-hint').hidden = !(tiny() && mySeat() >= 0 && room.status === 'playing'); }
+window.addEventListener('resize', () => { if (room) hint(); });
+function unpick() { cells[picked]?.classList.remove('pick'); picked = -1; }
+
+$('board').onclick = (e) => {
+  const c = e.target.closest('.cell');
+  if (!c || !myTurn()) return;
+  const i = Number(c.dataset.i);
+  if (room.moves.includes(i)) return;
+  if (tiny() && e.detail > 0 && picked !== i) {
+    unpick();
+    picked = i;
+    c.classList.add('pick');
+    return;
+  }
+  unpick();
+  send({ t: 'move', i });
+};
+$('board').addEventListener('focusin', (e) => {
+  const i = Number(e.target.dataset.i);
+  if (!Number.isInteger(i)) return;
+  cells[focusAt].tabIndex = -1;
+  focusAt = i;
+  cells[i].tabIndex = 0;
+});
+$('board').onkeydown = (e) => {
+  const s = room.size, x = focusAt % s, y = (focusAt - x) / s;
+  const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!d) return;
+  e.preventDefault();
+  const X = x + d[0], Y = y + d[1];
+  if (X >= 0 && Y >= 0 && X < s && Y < s) cells[Y * s + X].focus();
+};
+
+let worker = null, botAsked = -1;
+function askBot() {
+  if (!room.bot || room.status !== 'playing' || mySeat() < 0 || room.seats[room.turn]?.id !== 'bot' || botAsked === room.ver) return;
+  botAsked = room.ver;
+  if (!worker) {
+    worker = new Worker('/bot-worker.js', { type: 'module' });
+    worker.onerror = () => { worker = null; botAsked = -1; toast('Máy gặp trục trặc. Bấm “Đi lại” rồi đánh lại nhé.'); };
+  }
+  const code = room.code, started = Date.now();
+  worker.onmessage = ({ data }) => {
+    // Đánh quá nhanh thì khó theo dõi, nên chờ tối thiểu nửa giây
+    setTimeout(() => {
+      if (room?.code === code && room.ver === data.ver) send({ t: 'botmove', i: data.i, ver: data.ver });
+    }, Math.max(0, 500 - (Date.now() - started)));
+  };
+  worker.postMessage({ size: room.size, block2: room.block2, moves: room.moves, level: room.bot, ver: room.ver });
+}
+
+$('rematch').onclick = () => send({ t: 'rematch' });
+$('sit').onclick = () => send({ t: 'sit' });
+$('undo').onclick = () => send({ t: 'undo' });
+$('undo-yes').onclick = () => send({ t: 'undoReply', ok: true });
+$('undo-no').onclick = () => send({ t: 'undoReply', ok: false });
+$('leave').onclick = leave;
+$('resign').onclick = async () => {
+  if (await confirmBox('Đầu hàng ván này?', 'Đối thủ sẽ được tính thắng.', 'Đầu hàng')) send({ t: 'resign' });
+};
+
+async function copy(suffix) {
+  const url = `${location.origin}/#${room.code}${suffix}`;
+  try { await navigator.clipboard.writeText(url); toast('Đã chép link'); } catch { prompt('Chép link này:', url); }
+}
+$('copy-play').onclick = () => copy('');
+const canShare = navigator.share && matchMedia('(pointer: coarse)').matches;
+if (canShare) $('wait-share').textContent = 'Gửi link mời';
+$('wait-share').onclick = async () => {
+  if (!canShare) return copy('');
+  try { await navigator.share({ title: 'Caro', text: 'Vào đánh caro với mình', url: `${location.origin}/#${room.code}` }); } catch { /* người dùng đóng bảng chia sẻ */ }
+};
+$('copy-watch').onclick = () => copy('-xem');
+
+// ---------- chat ----------
+
+function addChat({ from, seat, text }) {
+  const list = $('chat');
+  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.append(el('li', {}, el('b', { className: 'xo'[seat] ?? '', textContent: `${from}: ` }), text));
+  if (stick) list.scrollTop = list.scrollHeight;
+}
+$('say').onsubmit = (e) => {
+  e.preventDefault();
+  if (!$('text').value.trim() || !ready) return;
+  send({ t: 'chat', text: $('text').value });
+  $('text').value = '';
+};
+
+// ---------- âm thanh và hiệu ứng ----------
+
+let sound = local.get('caro-sound') !== 'off', audio = null;
+function drawSound() {
+  $('sound').textContent = `Âm thanh: ${sound ? 'bật' : 'tắt'}`;
+  $('sound').setAttribute('aria-pressed', sound);
+}
+drawSound();
+$('sound').onclick = () => {
+  sound = !sound;
+  local.set('caro-sound', sound ? 'on' : 'off');
+  drawSound();
+  note(520, 0, .08);
+};
+// Trình duyệt chỉ cho phát tiếng sau lần bấm đầu tiên
+addEventListener('pointerdown', () => { audio ??= window.AudioContext && new AudioContext(); audio?.resume(); });
+function note(freq, at, len, type = 'triangle') {
+  if (!sound || audio?.state !== 'running') return;
+  const osc = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + at;
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  gain.gain.setValueAtTime(.16, t);
+  gain.gain.exponentialRampToValueAtTime(.001, t + len);
+  osc.connect(gain).connect(audio.destination);
+  osc.start(t);
+  osc.stop(t + len);
+}
+
+function react(before) {
+  if (room.moves.length > before.moves.length) note(room.moves.length % 2 ? 420 : 330, 0, .09);
+  if (before.status !== 'playing' && room.status === 'playing') [392, 523].forEach((f, i) => note(f, i * .1, .14));
+  if (before.status !== 'playing' || room.status !== 'over') return;
+  const { winner } = room.result, seat = mySeat();
+  if (seat >= 0 && winner === 1 - seat) return [330, 262, 196].forEach((f, i) => note(f, .15 + i * .16, .25));
+  [523, 659, 784, 1047].forEach((f, i) => note(f, .15 + i * .11, .3));
+  if (winner >= 0 && winner === seat) confetti(winner);
+}
+
+function confetti(side) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = el('div', { className: 'confetti' });
+  for (let i = 0; i < 28; i++) {
+    const bit = el('span', { className: 'xo'[i % 4 ? side : 1 - side] }, mark(i % 4 ? side : 1 - side));
+    bit.style.cssText = `left:${Math.random() * 100}%;--s:${20 + Math.random() * 26}px;--r:${Math.random() * 720 - 360}deg;animation-delay:${Math.random() * .7}s;animation-duration:${1.8 + Math.random() * 1.2}s`;
+    box.append(bit);
+  }
+  document.body.append(box);
+  setTimeout(() => box.remove(), 4000);
+}
+
+// ---------- bàn cờ tự chơi ở sảnh ----------
+
+function demo() {
+  const size = 11, box = $('demo');
+  const tiles = Array.from({ length: size * size }, (_, i) => {
+    const c = el('span', { className: 'cell' });
+    if (((i % size) + Math.floor(i / size)) % 2) c.dataset.alt = '';
+    return c;
+  });
+  box.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  box.replaceChildren(...tiles);
+  let moves = [60, 48];
+  const draw = (i, side) => { tiles[i].replaceChildren(mark(side)); tiles[i].className = `cell ${'xo'[side]}`; };
+  const reset = () => {
+    tiles.forEach((c) => { c.replaceChildren(); c.className = 'cell'; });
+    box.classList.remove('done');
+    const spot = () => 36 + Math.floor(Math.random() * 5) + size * Math.floor(Math.random() * 4);
+    const a = spot();
+    let b = spot();
+    while (b === a) b = spot();
+    moves = [a, b];
+    moves.forEach(draw);
+  };
+  reset();
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (still) { for (const [i, side] of [[61, 0], [49, 1], [72, 0], [37, 1], [50, 0], [71, 1]]) if (!moves.includes(i)) draw(i, side); return; }
+  const w = new Worker('/bot-worker.js', { type: 'module' });
+  const ask = () => {
+    if (room || document.hidden || !box.offsetWidth) return setTimeout(ask, 1000);
+    w.postMessage({ size, block2: true, moves, level: moves.length % 2 ? 'easy' : 'medium', ver: 0, timeMs: 100 });
+  };
+  w.onmessage = ({ data: { i } }) => {
+    const side = moves.length & 1;
+    const board = new Uint8Array(size * size);
+    moves.forEach((m, k) => { board[m] = (k & 1) + 1; });
+    if (board[i] !== 0) { reset(); return setTimeout(ask, 700); }
+    board[i] = side + 1;
+    moves.push(i);
+    draw(i, side);
+    const line = findWin(board, size, i, true);
+    line?.forEach((c, n) => { tiles[c].classList.add('win'); tiles[c].style.setProperty('--n', n); });
+    box.classList.toggle('done', !!line);
+    if (line || moves.length > 70) setTimeout(() => { reset(); ask(); }, 3000);
+    else setTimeout(ask, 650);
+  };
+  setTimeout(ask, 700);
+}
+demo();
+connect();

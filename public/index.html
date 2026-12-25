@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Caro</title>
+  <meta name="description" content="Chơi cờ caro online với bạn bè, đánh với máy hoặc vào xem ván đang diễn ra.">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Be+Vietnam+Pro:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#" id="brand"><img src="/icon.svg" alt="" width="36" height="36">Caro</a>
+    <button class="sound" id="sound" type="button" aria-pressed="true">Âm thanh: bật</button>
+    <label class="me">Tên bạn <input id="name" maxlength="20" autocomplete="nickname" spellcheck="false"></label>
+  </header>
+
+  <p id="net" class="net" role="status" hidden></p>
+
+  <main id="lobby" hidden>
+    <section class="start">
+      <div class="pitch">
+        <h1>Năm quân một hàng là thắng.</h1>
+        <div class="modes">
+          <button class="mode main" id="quick"><strong>Chơi nhanh</strong><span>Ghép ngay với người đang chờ</span></button>
+          <button class="mode" data-open="dlg-create"><strong>Tạo phòng</strong><span>Gửi link rủ bạn bè</span></button>
+          <button class="mode" data-open="dlg-bot"><strong>Đánh với máy</strong><span>Dễ, vừa hoặc khó</span></button>
+        </div>
+        <form id="join" class="join">
+          <label for="code">Có mã phòng?</label>
+          <input id="code" maxlength="5" placeholder="VD: K7M2P" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+          <button class="btn small" value="play">Vào phòng</button>
+          <button class="btn small quiet" value="watch">Chỉ xem</button>
+        </form>
+      </div>
+      <div class="frame demo" aria-hidden="true"><div id="demo" class="board"></div></div>
+    </section>
+    <section class="rooms" aria-labelledby="rooms-h">
+      <div class="rooms-head"><h2 id="rooms-h">Các bàn đang mở</h2><span id="online"></span></div>
+      <ul id="rooms"></ul>
+      <p id="no-rooms" class="empty">Chưa có bàn nào. Bấm “Chơi nhanh” để mở bàn đầu tiên.</p>
+    </section>
+  </main>
+
+  <main id="room" hidden>
+    <section class="play">
+      <div class="players" id="players"></div>
+      <p id="status" class="status" role="status"></p>
+      <div class="frame"><div id="board" class="board" role="grid" aria-label="Bàn cờ"></div>
+        <div id="wait" class="wait" hidden>
+          <p>Mã phòng</p>
+          <strong id="wait-code"></strong>
+          <button class="btn solid" id="wait-share">Chép link mời</button>
+          <p>Có người vào là ván bắt đầu ngay.</p>
+        </div>
+      </div>
+      <p id="tap-hint" class="hint" hidden>Chạm một lần để chọn ô, chạm lần nữa để đánh.</p>
+    </section>
+    <aside class="side">
+      <div id="ask" class="ask" hidden>
+        <p>Đối thủ xin đi lại nước vừa rồi.</p>
+        <button class="btn small solid" id="undo-yes">Đồng ý</button>
+        <button class="btn small" id="undo-no">Không</button>
+      </div>
+      <div class="actions">
+        <button class="btn solid" id="rematch">Ván mới</button>
+        <button class="btn solid" id="sit">Vào chơi</button>
+        <button class="btn" id="undo">Đi lại</button>
+        <button class="btn" id="resign">Đầu hàng</button>
+        <button class="btn" id="leave">Rời phòng</button>
+      </div>
+      <div class="invite">
+        <p>Mã phòng <strong id="room-code"></strong> <span id="room-rule"></span></p>
+        <button class="btn small" id="copy-play">Chép link mời chơi</button>
+        <button class="btn small quiet" id="copy-watch">Chép link xem</button>
+      </div>
+      <p class="watchers" id="watchers"></p>
+      <section class="chat" aria-label="Trò chuyện">
+        <ol id="chat" tabindex="0" aria-live="polite" aria-label="Tin nhắn"></ol>
+        <form id="say"><input id="text" maxlength="200" placeholder="Nhắn gì đó…" aria-label="Tin nhắn" autocomplete="off"><button class="btn small">Gửi</button></form>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="dlg-create">
+    <form method="dialog">
+      <h2>Tạo phòng</h2>
+      <fieldset><legend>Bàn cờ</legend>
+        <label><input type="radio" name="size" value="15" checked><span>15 × 15</span></label>
+        <label><input type="radio" name="size" value="20"><span>20 × 20</span></label></fieldset>
+      <fieldset><legend>Luật thắng</legend>
+        <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
+        <label><input type="radio" name="rule" value="free"><span>Tự do</span></label>
+        <p class="note">Chặn hai đầu: năm quân bị đối thủ chặn cả hai đầu thì không thắng. Mép bàn không tính là chặn.</p></fieldset>
+      <fieldset><legend>Thời gian mỗi nước</legend>
+        <label><input type="radio" name="timer" value="30"><span>30 giây</span></label>
+        <label><input type="radio" name="timer" value="60" checked><span>60 giây</span></label>
+        <label><input type="radio" name="timer" value="0"><span>Không giới hạn</span></label></fieldset>
+      <label class="check"><input type="checkbox" name="private"> Phòng riêng, chỉ vào bằng mã hoặc link</label>
+      <div class="dlg-actions"><button class="btn quiet" value="" formnovalidate>Hủy</button><button class="btn solid" value="ok">Tạo phòng</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-bot">
+    <form method="dialog">
+      <h2>Đánh với máy</h2>
+      <fieldset><legend>Độ khó</legend>
+        <label><input type="radio" name="bot" value="easy"><span>Dễ</span></label>
+        <label><input type="radio" name="bot" value="medium" checked><span>Vừa</span></label>
+        <label><input type="radio" name="bot" value="hard"><span>Khó</span></label></fieldset>
+      <fieldset><legend>Bạn cầm</legend>
+        <label><input type="radio" name="side" value="X" checked><span>X, đi trước</span></label>
+        <label><input type="radio" name="side" value="O"><span>O, đi sau</span></label>
+        <label><input type="radio" name="side" value="random"><span>Ngẫu nhiên</span></label></fieldset>
+      <fieldset><legend>Bàn cờ</legend>
+        <label><input type="radio" name="size" value="15" checked><span>15 × 15</span></label>
+        <label><input type="radio" name="size" value="20"><span>20 × 20</span></label></fieldset>
+      <fieldset><legend>Luật thắng</legend>
+        <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
+        <label><input type="radio" name="rule" value="free"><span>Tự do</span></label></fieldset>
+      <label class="check"><input type="checkbox" name="private"> Ẩn khỏi sảnh, không cho người lạ vào xem</label>
+      <div class="dlg-actions"><button class="btn quiet" value="" formnovalidate>Hủy</button><button class="btn solid" value="ok">Bắt đầu</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="dlg-actions"><button class="btn quiet" value="">Chơi tiếp</button><button class="btn danger" value="ok" id="confirm-ok"></button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="alert" hidden></div>
+  <noscript>Trang này cần bật JavaScript để chơi.</noscript>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

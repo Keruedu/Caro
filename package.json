@@ -1,0 +1,15 @@
+{
+  "name": "caro-online",
+  "version": "1.0.0",
+  "description": "Cờ caro online: chơi nhiều người, chế độ khán giả, đánh với máy",
+  "type": "module",
+  "private": true,
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": { "ws": "^8.18.0" }
+}
