@@ -6,7 +6,8 @@ const el = (tag, props = {}, ...kids) => {
   e.append(...kids);
   return e;
 };
-const MODE = { king: 'thắng ở lại', round: 'vòng tròn' };
+const MODE = { king: 'thắng ở lại', round: 'vòng tròn', cup: 'loại trực tiếp' };
+const EMOTES = [['👍', 'Hay'], ['😂', 'Cười'], ['😮', 'Bất ngờ'], ['😭', 'Khóc'], ['🔥', 'Căng'], ['🤔', 'Suy nghĩ']];
 const LEVEL = { easy: 'dễ', medium: 'vừa', hard: 'khó' };
 const TITLE = document.title;
 
@@ -82,6 +83,7 @@ function receive(m) {
     case 'noroom': room = null; setHash(''); return show();
     case 'chatlog': $('chat').replaceChildren(); m.log.forEach(addChat); return;
     case 'chat': return addChat(m.msg);
+    case 'emote': return float(m);
     case 'error': return toast(m.msg);
   }
 }
@@ -98,7 +100,7 @@ function setHash(h) {
 async function navigate() {
   const want = fromHash();
   if (room && want.code === room.code) return;
-  if (room && inGame()) {
+  if (room && (inGame() || inTour())) {
     const target = location.hash;
     history.pushState(null, '', `#${room.code}`);
     if (!(await confirmLeave())) return;
@@ -112,9 +114,13 @@ $('brand').onclick = (e) => { e.preventDefault(); if (room) leave(); };
 
 const mySeat = () => (room ? room.seats.findIndex((s) => s?.id === me) : -1);
 const inGame = () => room?.status === 'playing' && mySeat() >= 0;
-const confirmLeave = () => confirmBox('Rời ván đang chơi?', 'Rời phòng lúc này sẽ bị tính thua.', 'Rời phòng');
+const isJoined = () => room?.mode === 'duel' ? mySeat() >= 0 : !!room?.table.some((p) => p.id === me && !p.gone);
+const inTour = () => !!room?.tour && room.phase === 'running' && isJoined();
+const confirmLeave = () => (inTour()
+  ? confirmBox('Bỏ giải đang đấu?', 'Các ván còn lại của bạn sẽ bị xử thua.', 'Rời phòng')
+  : confirmBox('Rời ván đang chơi?', 'Rời phòng lúc này sẽ bị tính thua.', 'Rời phòng'));
 async function leave() {
-  if (inGame() && !(await confirmLeave())) return;
+  if ((inGame() || inTour()) && !(await confirmLeave())) return;
   setHash('');
   exitRoom();
 }
@@ -139,7 +145,8 @@ function drawLobby({ rooms, online }) {
   $('rooms').replaceChildren(...rooms.map((r) => {
     const who = (i) => el('span', { className: `who ${'xo'[i]}${r.seats[i] ? '' : ' free'}` }, el('span', { className: 'tile' }, mark(i)), el('span', { textContent: r.seats[i] ?? 'Ghế trống' }));
     const info = [
-      { waiting: 'đang chờ', playing: 'đang chơi', over: 'vừa xong ván' }[r.status],
+      r.tour && r.phase === 'open' ? `đang gom người, ${r.players}/${r.cap}` : r.tour && r.phase === 'done' ? 'giải đã xong'
+        : { waiting: 'đang chờ', playing: 'đang chơi', over: 'vừa xong ván' }[r.status],
       r.bot && `máy ${LEVEL[r.bot]}`, r.mode !== 'duel' && `${MODE[r.mode]}, ${r.players} người chơi, ${r.games} bàn đang chạy`, `${r.size} × ${r.size}`, r.block2 ? 'chặn hai đầu' : 'luật tự do',
       r.timer && `${r.timer} giây`, r.watchers && `${r.watchers} người xem`,
     ].filter(Boolean).join(', ');
@@ -169,25 +176,34 @@ for (const d of [$('dlg-create'), $('dlg-bot')]) d.onclose = () => {
   if (d.returnValue !== 'ok') return;
   const f = new FormData(d.querySelector('form'));
   send({
-    t: 'create', mode: f.get('mode'), boards: Number(f.get('boards')), size: Number(f.get('size')), block2: f.get('rule') === 'block2', timer: Number(f.get('timer')),
+    t: 'create', mode: f.get('mode'), boards: Number(f.get('boards')), laps: Number(f.get('laps')), cap: Number(f.get('cap')), size: Number(f.get('size')), block2: f.get('rule') === 'block2', timer: Number(f.get('timer')),
     private: f.has('private'), bot: f.get('bot'), side: f.get('side'),
   });
 };
 
-for (const s of document.querySelectorAll('[name=size]')) {
+for (const s of document.querySelectorAll('input[name=size]')) {
   s.oninput = () => { s.previousElementSibling.value = `${s.value} × ${s.value}`; };
   s.oninput(); // Trình duyệt có thể nhớ giá trị cũ khi tải lại
 }
 const MODE_NOTE = {
   duel: 'Hai người đánh với nhau, ai vào sau thì xem.',
   king: 'Nhiều người một phòng. Thắng thì đánh tiếp, thua xuống cuối hàng, luôn có ít nhất một người chờ. Có bảng xếp hạng.',
-  round: 'Nhiều người một phòng. Tự ghép cặp để ai cũng gặp ai. Có bảng xếp hạng.',
+  round: 'Ai cũng gặp ai. Đủ lượt thì dừng và trao hạng nhất, nhì, ba, hoặc để xoay mãi.',
+  cup: 'Bốc thăm chia nhánh, thua là bị loại, có bán kết, tranh hạng ba và chung kết.',
 };
 const modeNote = () => {
   const mode = document.querySelector('[name=mode]:checked').value;
   $('mode-note').textContent = MODE_NOTE[mode];
   $('boards-set').hidden = mode === 'duel';
+  $('laps-set').hidden = mode !== 'round';
+  const laps = Number(document.querySelector('[name=laps]:checked').value);
+  $('cap-set').hidden = !(mode === 'cup' || (mode === 'round' && laps));
+  const n = Number(document.querySelector('[name=cap]').value);
+  const games = mode === 'cup' ? n - 1 + (n > 3 ? 1 : 0) : (n * (n - 1) / 2) * laps;
+  $('cap-set').querySelector('output').value = `${n} người, ${games} ván`;
 };
+for (const i of document.querySelectorAll('[name=laps]')) i.onchange = modeNote;
+document.querySelector('[name=cap]').oninput = modeNote;
 for (const i of document.querySelectorAll('[name=mode]')) i.onchange = modeNote;
 modeNote();
 
@@ -238,6 +254,10 @@ function enterRoom(m) {
   const moved = before && before.no !== m.no;
   if (moved) unpick();
   drawRoom();
+  if (before?.phase === 'running' && m.phase === 'done') {
+    [523, 659, 784, 1047, 1319].forEach((f, i) => note(f, i * .12, .35));
+    if (m.podium.some((p) => p.rank === 1 && p.id === me)) confetti(0);
+  }
   if (moved) {
     autoZoom();
     if (inGame() && !m.moves.length) startSound();
@@ -299,7 +319,7 @@ function drawRoom() {
   const seat = mySeat();
   const { seats, status, result, bot } = room;
   const group = room.mode !== 'duel';
-  const joined = group ? room.table.some((p) => p.id === me && !p.gone) : seat >= 0;
+  const joined = isJoined();
   drawBoard();
 
   $('players').replaceChildren(...[0, 1].map((i) => {
@@ -317,9 +337,11 @@ function drawRoom() {
 
   const nm = (i) => seats[i]?.name ?? (i ? 'O' : 'X');
   let text;
-  if (status === 'waiting') text = 'Đang chờ đối thủ';
+  if (status === 'waiting') {
+    text = !room.tour ? 'Đang chờ đối thủ' : { open: `Đang gom người: ${room.joined}/${room.cap}`, running: 'Đang chờ người chơi nối lại', done: 'Giải đã kết thúc' }[room.phase];
+  }
   else if (status === 'playing') {
-    text = seat < 0 ? `${joined ? 'Bạn đang chờ lượt' : 'Bạn đang xem'}. ${nm(room.turn)} đang nghĩ` : room.turn === seat ? 'Tới lượt bạn' : bot ? 'Máy đang nghĩ…' : `Chờ ${nm(room.turn)} đánh`;
+    text = seat < 0 ? `${joined && !knockedOut() ? 'Bạn đang chờ lượt' : 'Bạn đang xem'}. ${nm(room.turn)} đang nghĩ` : room.turn === seat ? 'Tới lượt bạn' : bot ? 'Máy đang nghĩ…' : `Chờ ${nm(room.turn)} đánh`;
     if (room.undo === seat && seat >= 0) text = 'Đã xin đi lại, chờ đối thủ trả lời';
   } else if (result.winner < 0) text = 'Hòa, kín bàn rồi!';
   else {
@@ -339,20 +361,28 @@ function drawRoom() {
   $('rematch').hidden = group || !(status === 'over' && seat >= 0 && full);
   $('rematch').disabled = room.votes[seat] === true;
   $('rematch').textContent = room.votes[seat] ? 'Chờ đối thủ…' : 'Ván mới';
-  $('sit').hidden = group ? joined : seat >= 0 || full;
-  $('sit').textContent = group ? 'Vào hàng chờ đánh' : 'Vào chơi';
-  $('stand').hidden = !(group && joined && !(seat >= 0 && status === 'playing'));
+  $('sit').hidden = room.tour ? joined || room.phase !== 'open' : group ? joined : seat >= 0 || full;
+  $('sit').textContent = room.tour ? 'Tham gia giải' : group ? 'Vào hàng chờ đánh' : 'Vào chơi';
+  $('stand').hidden = !(group && joined && !(seat >= 0 && status === 'playing') && !(room.tour && room.phase === 'running'));
   $('undo').hidden = $('resign').hidden = !(status === 'playing' && seat >= 0);
   $('undo').disabled = room.moves.length <= seat || room.undo !== null;
   $('ask').hidden = !(seat >= 0 && room.undo === 1 - seat);
 
-  $('wait').hidden = !(status === 'waiting' && joined);
+  $('wait').hidden = !(status === 'waiting' && joined && (!room.tour || room.phase === 'open'));
+  const host = room.host === me;
+  $('wait-note').textContent = !room.tour ? 'Có người vào là ván bắt đầu ngay.'
+    : `Đã có ${room.joined}/${room.cap} người. ${host ? 'Đủ người thì tự bắt đầu.' : 'Đủ người hoặc chủ phòng bấm thì bắt đầu.'}`;
+  $('begin').hidden = !(room.tour && host && room.phase === 'open' && room.joined >= 2);
   $('room-code').textContent = $('wait-code').textContent = room.code;
-  $('room-rule').textContent = [group && `Xoay vòng kiểu ${MODE[room.mode]}, ${room.boards >= 10 ? 'nhiều bàn nhất có thể' : `tối đa ${room.boards} bàn cùng lúc`}`, `${room.size} × ${room.size}`, room.block2 ? 'luật chặn hai đầu' : 'luật tự do', room.timer ? `${room.timer} giây mỗi nước` : 'không giới hạn giờ', room.private && 'phòng riêng'].filter(Boolean).join(', ');
-  $('copy-play').hidden = (full && !group) || !$('wait').hidden;
+  $('room-rule').textContent = [group && `${room.tour ? 'Giải' : 'Xoay vòng kiểu'} ${MODE[room.mode]}${room.laps ? ` ${room.laps} lượt` : ''}, ${room.boards >= 10 ? 'nhiều bàn nhất có thể' : `tối đa ${room.boards} bàn cùng lúc`}`, `${room.size} × ${room.size}`, room.block2 ? 'luật chặn hai đầu' : 'luật tự do', room.timer ? `${room.timer} giây mỗi nước` : 'không giới hạn giờ', room.private && 'phòng riêng'].filter(Boolean).join(', ');
+  $('copy-play').hidden = (full && !group) || !$('wait').hidden || (room.tour && room.phase !== 'open');
   $('watchers').textContent = room.watchers.length ? `Khán giả (${room.watchers.length}): ${room.watchers.map((w) => w.name + (w.id === me ? ' (bạn)' : '')).join(', ')}` : 'Chưa có khán giả';
   drawGames(group);
   drawRanking(group);
+  drawGuess(seat);
+  drawCup();
+  drawPodium(host);
+  $('emotes').hidden = status === 'waiting';
   hint();
 }
 
@@ -374,21 +404,22 @@ function drawGames(group) {
 }
 
 function drawRanking(group) {
-  $('ranking').hidden = !group;
-  if (!group) return;
+  $('ranking').hidden = !group || room.mode === 'cup';
+  if ($('ranking').hidden) return;
   const playing = new Map(room.games.filter((g) => g.status === 'playing').flatMap((g) => g.ids.map((id) => [id, g.no])));
-  let rank = 0, prev = null;
-  $('rows').replaceChildren(...room.table.map((p, k) => {
-    if (!prev || prev.pts !== p.pts || prev.loss !== p.loss || prev.win !== p.win) rank = k + 1;
-    prev = p;
+  $('rows').replaceChildren(...room.table.map((p) => {
     const note = playing.has(p.id) ? (room.games.length > 1 ? `đang đánh ở bàn ${playing.get(p.id)}` : 'đang đánh') : p.gone ? 'đã nghỉ' : p.online ? '' : 'mất kết nối';
     const who = el('td', {}, el('b', { textContent: p.name + (p.id === me ? ' (bạn)' : '') }));
     if (note) who.append(el('small', { textContent: note }));
     return el('tr', { className: `${p.id === me ? 'me-row' : ''}${p.gone ? ' gone' : ''}` },
-      el('td', { textContent: rank, className: rank === 1 && p.pts ? 'first' : '' }), who,
+      el('td', { textContent: p.rank, className: p.rank === 1 && p.pts ? 'first' : '' }), who,
       el('td', { textContent: `${p.win}-${p.draw}-${p.loss}` }), el('td', { textContent: p.pts }));
   }));
-  $('up-next').textContent = room.status === 'waiting' ? 'Cần ít nhất hai người để bắt đầu.'
+  const { progress } = room;
+  $('up-next').textContent = room.tour && room.phase === 'done' ? `Đã đánh xong ${progress.total} ván.`
+    : room.tour && room.phase === 'open' ? `Đã có ${room.joined}/${room.cap} người.`
+    : room.tour ? `Đã xong ${progress.done}/${progress.total} ván.${room.waiting.length ? ` Đang chờ: ${room.waiting.join(', ')}` : ''}`
+    : room.status === 'waiting' ? 'Cần ít nhất hai người để bắt đầu.'
     : room.waiting.length ? `Đang chờ: ${room.waiting.join(', ')}` : 'Không ai phải chờ.';
 }
 
@@ -561,6 +592,83 @@ $('say').onsubmit = (e) => {
 };
 
 // ---------- âm thanh và hiệu ứng ----------
+
+const roundName = (count) => ({ 1: 'Chung kết', 2: 'Bán kết', 4: 'Tứ kết' }[count] ?? `Vòng ${count * 2} người`);
+// Đã thua trong nhánh loại trực tiếp và không còn trận nào
+function knockedOut() {
+  if (room.mode !== 'cup' || !room.bracket) return false;
+  const all = [...room.bracket.rounds.flat(), ...(room.bracket.third ? [room.bracket.third] : [])];
+  return !all.some((m) => m.win === null && m.ids.includes(me)) && all.some((m) => m.win !== null && !m.bye && m.ids[1 - m.win] === me);
+}
+
+function drawCup() {
+  const cup = room.bracket;
+  $('cup').hidden = $('see-cup').hidden = !cup;
+  if (!cup) return;
+  const slot = (name, m, i) => el('span', { className: `slot${m.win === i ? ' win' : m.win !== null ? ' out' : ''}${name ? '' : ' empty'}`, textContent: name ?? (m.bye ? 'Vào thẳng' : 'Chờ kết quả') });
+  const card = (m) => {
+    const c = el(m.no ? 'button' : 'div', { className: `match${m.no ? ' live' : ''}` }, slot(m.a, m, 0), slot(m.b, m, 1));
+    if (m.no) {
+      c.type = 'button';
+      c.append(el('small', { textContent: inGame() && room.no === m.no ? 'Ván của bạn' : `Đang đánh ở bàn ${m.no}` }));
+      c.onclick = () => { send({ t: 'view', no: m.no }); $('room').scrollIntoView(); };
+    }
+    return c;
+  };
+  $('rounds').replaceChildren(...cup.rounds.map((round, r) => {
+    const last = r === cup.rounds.length - 1;
+    const col = el('div', { className: 'round' }, el('h3', { textContent: roundName(round.length) }), el('div', { className: 'matches' }, ...round.map(card)));
+    if (last && cup.third) col.append(el('h3', { textContent: 'Tranh hạng ba' }), card(cup.third));
+    return col;
+  }));
+}
+$('see-cup').onclick = () => $('cup').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+
+function drawPodium(host) {
+  $('podium').hidden = !(room.tour && room.phase === 'done' && room.status === 'waiting');
+  if ($('podium').hidden) return;
+  $('medals').replaceChildren(...room.podium.map((p) => el('li', { className: `medal m${p.rank}` },
+    el('b', { textContent: ['Nhất', 'Nhì', 'Ba'][p.rank - 1] }), el('span', { textContent: p.name + (p.id === me ? ' (bạn)' : '') }))));
+  $('again').hidden = !host;
+}
+
+function drawGuess(seat) {
+  const { guesses, guess, guessOpen, status, result, fans, seats } = room;
+  const total = guesses[0] + guesses[1];
+  $('guess').hidden = seat >= 0 || status === 'waiting' || (!guessOpen && !total);
+  if ($('guess').hidden) return;
+  $('picks').replaceChildren(...[0, 1].map((i) => {
+    const pct = total ? Math.round((guesses[i] / total) * 100) : 0;
+    const b = el('button', { type: 'button', className: `pick-side ${'xo'[i]}`, disabled: !guessOpen, onclick: () => send({ t: 'guess', side: i }) },
+      el('span', { className: 'tile' }, mark(i)), el('b', { textContent: seats[i]?.name ?? 'XO'[i] }), el('small', { textContent: total ? `${pct}%` : 'Chưa ai chọn' }));
+    b.style.setProperty('--pct', `${pct}%`);
+    b.setAttribute('aria-pressed', guess === i);
+    return b;
+  }));
+  $('guess-note').textContent = status === 'over' && guess !== null && result.winner >= 0 ? (guess === result.winner ? 'Bạn đoán đúng!' : 'Bạn đoán sai rồi.')
+    : guessOpen ? 'Khóa sau 10 nước, trước đó vẫn đổi được.' : `Đã khóa, ${total} người đoán.`;
+  $('fans').textContent = fans.length ? `Đoán giỏi: ${fans.map((f) => `${f.name} ${f.right}/${f.total}`).join(', ')}` : '';
+}
+
+// ---------- cảm xúc ----------
+
+$('emotes').replaceChildren(...EMOTES.map(([icon, label], e) => {
+  const b = el('button', { type: 'button', textContent: icon, onclick: () => send({ t: 'emote', e }) });
+  b.setAttribute('aria-label', label);
+  return b;
+}));
+function float({ e, name: who, seat }) {
+  if (!room || !EMOTES[e]) return;
+  const at = (seat >= 0 ? $('players').children[seat] : $('board').closest('.frame')).getBoundingClientRect();
+  const f = el('div', { className: 'float' }, el('span', { textContent: EMOTES[e][0] }), el('small', { textContent: who }));
+  f.setAttribute('aria-hidden', 'true');
+  f.style.left = `${at.left + at.width * (seat >= 0 ? .6 : .15 + Math.random() * .7)}px`;
+  f.style.top = `${seat >= 0 ? at.top + 8 : Math.min(at.bottom, innerHeight) - 70}px`;
+  document.body.append(f);
+  setTimeout(() => f.remove(), 1900);
+}
+$('begin').onclick = () => send({ t: 'begin' });
+$('again').onclick = () => send({ t: 'again' });
 
 let sound = local.get('caro-sound') !== 'off', audio = null;
 function drawSound() {

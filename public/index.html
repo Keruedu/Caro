@@ -56,13 +56,22 @@
           <p>Mã phòng</p>
           <strong id="wait-code"></strong>
           <button class="btn solid" id="wait-share">Chép link mời</button>
-          <p>Có người vào là ván bắt đầu ngay.</p>
+          <p id="wait-note"></p>
+          <button class="btn" id="begin" hidden>Bắt đầu luôn</button>
+        </div>
+        <div id="podium" class="wait podium" hidden>
+          <h2>Kết quả giải</h2>
+          <ol id="medals"></ol>
+          <button class="btn solid" id="again">Mở giải mới</button>
         </div>
       </div>
+      <div class="under">
+      <div class="emotes" id="emotes" role="group" aria-label="Thả cảm xúc" hidden></div>
       <div class="zoom" role="group" aria-label="Phóng to bàn cờ">
         <button class="btn small" id="zoom-out" aria-label="Thu nhỏ">−</button>
         <button class="btn small" id="zoom-fit">Vừa khung</button>
         <button class="btn small" id="zoom-in" aria-label="Phóng to">+</button>
+      </div>
       </div>
       <p id="tap-hint" class="hint" hidden>Chạm một lần để chọn ô, chạm lần nữa để đánh.</p>
     </section>
@@ -80,6 +89,13 @@
         <button class="btn" id="resign">Đầu hàng</button>
         <button class="btn" id="leave">Rời phòng</button>
       </div>
+      <section class="guess" id="guess" aria-labelledby="guess-h" hidden>
+        <h2 id="guess-h">Ai sẽ thắng?</h2>
+        <div id="picks"></div>
+        <p id="guess-note"></p>
+        <p id="fans"></p>
+      </section>
+      <button class="btn" id="see-cup" hidden>Xem nhánh đấu</button>
       <section class="ranking" id="ranking" aria-labelledby="rank-h" hidden>
         <h2 id="rank-h">Bảng xếp hạng</h2>
         <p id="up-next"></p>
@@ -99,6 +115,10 @@
         <form id="say"><input id="text" maxlength="200" placeholder="Nhắn gì đó…" aria-label="Tin nhắn" autocomplete="off"><button class="btn small">Gửi</button></form>
       </section>
     </aside>
+    <section class="cup" id="cup" aria-labelledby="cup-h" hidden>
+      <h2 id="cup-h">Nhánh đấu</h2>
+      <div class="rounds" id="rounds" tabindex="0" aria-label="Các vòng đấu"></div>
+    </section>
   </main>
 
   <dialog id="dlg-create">
@@ -108,7 +128,13 @@
         <label><input type="radio" name="mode" value="duel" checked><span>Hai người</span></label>
         <label><input type="radio" name="mode" value="king"><span>Thắng ở lại</span></label>
         <label><input type="radio" name="mode" value="round"><span>Vòng tròn</span></label>
+        <label><input type="radio" name="mode" value="cup"><span>Loại trực tiếp</span></label>
         <p class="note" id="mode-note"></p></fieldset>
+      <fieldset id="laps-set" hidden><legend>Mỗi cặp gặp nhau</legend>
+        <label><input type="radio" name="laps" value="1" checked><span>1 lượt</span></label>
+        <label><input type="radio" name="laps" value="2"><span>2 lượt</span></label>
+        <label><input type="radio" name="laps" value="0"><span>Xoay mãi</span></label></fieldset>
+      <label class="size" id="cap-set" hidden>Số người tham gia <output></output><input type="range" name="cap" min="3" max="20" value="4"></label>
       <fieldset id="boards-set" hidden><legend>Số bàn đánh cùng lúc</legend>
         <label><input type="radio" name="boards" value="1"><span>1</span></label>
         <label><input type="radio" name="boards" value="2"><span>2</span></label>

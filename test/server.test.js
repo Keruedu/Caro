@@ -254,11 +254,11 @@ async function winAsX(clients, watcher) {
   await watcher.until(() => watcher.room.status === 'over');
   return [x, o];
 }
-async function group(client, mode, names, boards) {
+async function group(client, mode, names, boards, extra = {}) {
   const all = [];
   for (const n of names) {
     const c = await client(n);
-    c.send(all.length ? { t: 'join', code: all[0].room.code } : { t: 'create', mode, boards });
+    c.send(all.length ? { t: 'join', code: all[0].room.code } : { t: 'create', mode, boards, ...extra });
     await c.until(() => c.room);
     all.push(c);
   }
@@ -400,4 +400,126 @@ test('nhiều bàn: người vào trễ được ghép ngay, không bắt cả p
   }
   await all[2].until(() => all[2].room.games.length === 2);
   assert.deepEqual(names(all[2]).sort(), ['C', 'D']);
+});
+
+// Đánh tới khi giải xong; trả về số ván đã đánh. win(game) chọn bên thắng, mặc định X.
+async function finishTour(all, win = () => 0) {
+  const by = new Map(all.map((c) => [c.id, c]));
+  const host = all[0];
+  let games = 0;
+  while (host.room.phase !== 'done') {
+    const live = host.room.games.filter((g) => g.status === 'playing');
+    for (const g of live) by.get(g.ids[1 - win(g)]).send({ t: 'resign' });
+    games += live.length;
+    const over = (g) => !host.room.games.some((x) => x.status === 'playing' && x.ids.join() === g.ids.join());
+    await host.until(() => host.room.phase === 'done' || live.every(over), 'ván kết thúc');
+    await host.until(() => host.room.phase === 'done' || host.room.games.some((g) => g.status === 'playing'), 'ván mới');
+  }
+  return games;
+}
+
+test('giải vòng tròn: đủ người mới bắt đầu, đủ lượt thì dừng và trao hạng, đấu lại được', async (t) => {
+  const { client } = await setup(t, { gapMs: 20 });
+  const order = ['A', 'B', 'C', 'D'];
+  const all = [];
+  for (const n of order) {
+    const c = await client(n);
+    c.send(all.length ? { t: 'join', code: all[0].room.code } : { t: 'create', mode: 'round', laps: 2, cap: 4, boards: 10 });
+    await c.until(() => c.room);
+    if (all.length < 3) assert.equal(c.room.phase, 'open');
+    all.push(c);
+  }
+  await all[0].until(() => all[0].room.phase === 'running');
+  const late = await client('E');
+  late.send({ t: 'join', code: all[0].room.code });
+  await late.until(() => late.room?.watchers.length === 1);
+  late.send({ t: 'sit' });
+  await late.until(() => late.errors.length);
+  // Tên đứng trước luôn thắng: A > B > C > D
+  const games = await finishTour(all, (g) => (g.names[0] < g.names[1] ? 0 : 1));
+  assert.equal(games, 12);
+  assert.deepEqual(all[0].room.podium.map((p) => [p.rank, p.name]), [[1, 'A'], [2, 'B'], [3, 'C']]);
+  assert.deepEqual(all[0].room.progress, { done: 12, total: 12 });
+  all[1].send({ t: 'again' }); // không phải chủ phòng
+  all[3].send({ t: 'stand' });
+  await all[0].until(() => all[0].room.joined === 3);
+  assert.equal(all[0].room.phase, 'done');
+  all[0].send({ t: 'again' });
+  await all[0].until(() => all[0].room.phase === 'open');
+  assert.equal(all[0].room.table.length, 3);
+  late.send({ t: 'sit' });
+  await all[0].until(() => all[0].room.phase === 'running');
+});
+
+for (const n of [2, 3, 5, 6, 8]) {
+  test(`loại trực tiếp ${n} người: thua là bị loại, có tranh hạng ba`, async (t) => {
+    const { client } = await setup(t, { gapMs: 10 });
+    const all = [];
+    for (let i = 0; i < n; i++) {
+      const c = await client(`P${i}`);
+      c.send(i ? { t: 'join', code: all[0].room.code } : { t: 'create', mode: 'cup', cap: 20, boards: 10 });
+      await c.until(() => c.room);
+      all.push(c);
+    }
+    await all[0].until(() => all[0].room.joined === n);
+    all[1].send({ t: 'begin' }); // chỉ chủ phòng được bắt đầu sớm
+    all[0].send({ t: 'begin' });
+    await all[0].until(() => all[0].room.phase === 'running');
+    const games = await finishTour(all, (g) => (g.names[0] < g.names[1] ? 0 : 1));
+    // n - 1 trận loại, cộng trận tranh hạng ba khi có đủ hai người thua bán kết
+    assert.equal(games, n - 1 + (n > 3 ? 1 : 0));
+    const { podium, bracket } = all[0].room;
+    assert.equal(podium[0].name, 'P0');
+    assert.equal(podium.length, Math.min(3, n));
+    assert.equal(new Set(podium.map((p) => p.id)).size, podium.length);
+    assert.equal(bracket.rounds.at(-1).length, 1);
+  });
+}
+
+test('bỏ giải giữa chừng: đối thủ được xử thắng, giải vẫn kết thúc', async (t) => {
+  const { client } = await setup(t, { gapMs: 10 });
+  for (const [mode, laps] of [['round', 1], ['cup', 0]]) {
+    const all = await group(client, mode, ['A', 'B', 'C', 'D'], 10, { laps, cap: 4 });
+    all[3].send({ t: 'leave' });
+    await all[0].until(() => all[0].room.table.find((p) => p.name === 'D').gone);
+    await finishTour(all.slice(0, 3), (g) => (g.names[0] < g.names[1] ? 0 : 1));
+    assert.equal(all[0].room.podium[0].name, 'A');
+    if (mode === 'round') {
+      assert.deepEqual(all[0].room.table.map((p) => [p.name, p.win, p.loss]), [['A', 3, 0], ['B', 2, 1], ['C', 1, 2], ['D', 0, 3]]);
+    }
+    all[0].send({ t: 'leave' });
+    await all[1].until(() => all[1].room.host !== all[0].id);
+  }
+});
+
+test('khán giả dự đoán: khóa sau 10 nước, tính đúng sai; người chơi không đoán được', async (t) => {
+  const { client } = await setup(t);
+  const [a, b] = await pair(client);
+  const v = await client('V'), w = await client('W');
+  for (const c of [v, w]) c.send({ t: 'join', code: a.room.code, watch: true });
+  await a.until(() => a.room.watchers.length === 2);
+  a.send({ t: 'guess', side: 0 });
+  v.send({ t: 'guess', side: 1 });
+  v.send({ t: 'guess', side: 0 });
+  w.send({ t: 'guess', side: 1 });
+  w.send({ t: 'guess', side: 7 });
+  await a.until(() => a.room.guesses[0] === 1 && a.room.guesses[1] === 1);
+  await v.until(() => v.room.guess === 0);
+  await play([a, b], [0, 30, 2, 32, 4, 34, 6, 36, 60, 90]);
+  await v.until(() => !v.room.guessOpen);
+  v.send({ t: 'guess', side: 1 });
+  b.send({ t: 'resign' });
+  await v.until(() => v.room.status === 'over');
+  assert.deepEqual(v.room.fans.map((f) => [f.name, f.right, f.total]), [['V', 1, 1], ['W', 0, 1]]);
+});
+
+test('cảm xúc tới người cùng bàn, bị giới hạn tần suất', async (t) => {
+  const { client } = await setup(t);
+  const [a, b] = await pair(client);
+  const got = [];
+  b.ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'emote') got.push(m); });
+  for (const e of [99, -1, 'x', 2, 3]) a.send({ t: 'emote', e });
+  a.send({ t: 'chat', text: 'xong' });
+  await b.until(() => b.chat.length);
+  assert.deepEqual(got.map((m) => [m.e, m.seat, m.name]), [[2, 0, 'An']]);
 });

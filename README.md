@@ -10,6 +10,8 @@ Cờ caro online: chơi với người khác, đánh với máy, hoặc vào xem
 - **Khán giả:** xem trực tiếp mọi ván, chat, và vào thay khi có ghế trống. Link xem có dạng `/#MÃ-xem`.
 - **Đánh với máy:** ba mức dễ, vừa, khó.
 - **Phòng xoay vòng:** tối đa 20 người một phòng, nhiều bàn đánh cùng lúc, tự ghép ván kế tiếp và có bảng xếp hạng (thắng 3 điểm, hòa 1). *Thắng ở lại*: thua xuống cuối hàng chờ. *Vòng tròn*: lần lượt ai cũng gặp ai.
+- **Giải đấu:** chọn 3 tới 20 người. Vòng tròn 1 hoặc 2 lượt, hay loại trực tiếp có nhánh đấu, tranh hạng ba và chung kết. Xong thì trao hạng nhất, nhì, ba.
+- **Cổ vũ:** thả cảm xúc trong ván, khán giả đoán ai thắng (khóa sau 10 nước).
 - Cỡ bàn tùy chọn từ 10 × 10 tới 100 × 100, phóng to và kéo được. Luật chặn hai đầu hoặc tự do, 30 hoặc 60 giây mỗi nước.
 - Xin đi lại, đầu hàng, ván mới (đổi bên), tính điểm, vào lại phòng khi rớt mạng trong 60 giây.
 
