@@ -140,7 +140,7 @@ function drawLobby({ rooms, online }) {
     const who = (i) => el('span', { className: `who ${'xo'[i]}${r.seats[i] ? '' : ' free'}` }, el('span', { className: 'tile' }, mark(i)), el('span', { textContent: r.seats[i] ?? 'Ghế trống' }));
     const info = [
       { waiting: 'đang chờ', playing: 'đang chơi', over: 'vừa xong ván' }[r.status],
-      r.bot && `máy ${LEVEL[r.bot]}`, r.mode !== 'duel' && `${MODE[r.mode]}, ${r.players} người chơi`, `${r.size} × ${r.size}`, r.block2 ? 'chặn hai đầu' : 'luật tự do',
+      r.bot && `máy ${LEVEL[r.bot]}`, r.mode !== 'duel' && `${MODE[r.mode]}, ${r.players} người chơi, ${r.games} bàn đang chạy`, `${r.size} × ${r.size}`, r.block2 ? 'chặn hai đầu' : 'luật tự do',
       r.timer && `${r.timer} giây`, r.watchers && `${r.watchers} người xem`,
     ].filter(Boolean).join(', ');
     const li = el('li', {}, el('div', { className: 'vs' }, who(0), who(1), el('small', { textContent: info })));
@@ -169,7 +169,7 @@ for (const d of [$('dlg-create'), $('dlg-bot')]) d.onclose = () => {
   if (d.returnValue !== 'ok') return;
   const f = new FormData(d.querySelector('form'));
   send({
-    t: 'create', mode: f.get('mode'), size: Number(f.get('size')), block2: f.get('rule') === 'block2', timer: Number(f.get('timer')),
+    t: 'create', mode: f.get('mode'), boards: Number(f.get('boards')), size: Number(f.get('size')), block2: f.get('rule') === 'block2', timer: Number(f.get('timer')),
     private: f.has('private'), bot: f.get('bot'), side: f.get('side'),
   });
 };
@@ -180,10 +180,14 @@ for (const s of document.querySelectorAll('[name=size]')) {
 }
 const MODE_NOTE = {
   duel: 'Hai người đánh với nhau, ai vào sau thì xem.',
-  king: 'Nhiều người một phòng. Thắng thì đánh tiếp, thua xuống cuối hàng chờ. Có bảng xếp hạng.',
+  king: 'Nhiều người một phòng. Thắng thì đánh tiếp, thua xuống cuối hàng, luôn có ít nhất một người chờ. Có bảng xếp hạng.',
   round: 'Nhiều người một phòng. Tự ghép cặp để ai cũng gặp ai. Có bảng xếp hạng.',
 };
-const modeNote = () => { $('mode-note').textContent = MODE_NOTE[document.querySelector('[name=mode]:checked').value]; };
+const modeNote = () => {
+  const mode = document.querySelector('[name=mode]:checked').value;
+  $('mode-note').textContent = MODE_NOTE[mode];
+  $('boards-set').hidden = mode === 'duel';
+};
 for (const i of document.querySelectorAll('[name=mode]')) i.onchange = modeNote;
 modeNote();
 
@@ -230,8 +234,14 @@ function enterRoom(m) {
     if (fromHash().code !== m.code) setHash(m.code);
     window.scrollTo(0, 0);
   }
+  // Sang bàn khác trong phòng xoay vòng: xem lại từ đầu, không phát tiếng đánh của bàn đó
+  const moved = before && before.no !== m.no;
+  if (moved) unpick();
   drawRoom();
-  if (before) react(before);
+  if (moved) {
+    autoZoom();
+    if (inGame() && !m.moves.length) startSound();
+  } else if (before) react(before);
   askBot();
 }
 
@@ -338,38 +348,53 @@ function drawRoom() {
 
   $('wait').hidden = !(status === 'waiting' && joined);
   $('room-code').textContent = $('wait-code').textContent = room.code;
-  $('room-rule').textContent = [group && `Xoay vòng kiểu ${MODE[room.mode]}`, `${room.size} × ${room.size}`, room.block2 ? 'luật chặn hai đầu' : 'luật tự do', room.timer ? `${room.timer} giây mỗi nước` : 'không giới hạn giờ', room.private && 'phòng riêng'].filter(Boolean).join(', ');
+  $('room-rule').textContent = [group && `Xoay vòng kiểu ${MODE[room.mode]}, ${room.boards >= 10 ? 'nhiều bàn nhất có thể' : `tối đa ${room.boards} bàn cùng lúc`}`, `${room.size} × ${room.size}`, room.block2 ? 'luật chặn hai đầu' : 'luật tự do', room.timer ? `${room.timer} giây mỗi nước` : 'không giới hạn giờ', room.private && 'phòng riêng'].filter(Boolean).join(', ');
   $('copy-play').hidden = (full && !group) || !$('wait').hidden;
   $('watchers').textContent = room.watchers.length ? `Khán giả (${room.watchers.length}): ${room.watchers.map((w) => w.name + (w.id === me ? ' (bạn)' : '')).join(', ')}` : 'Chưa có khán giả';
+  drawGames(group);
   drawRanking(group);
   hint();
+}
+
+// Danh sách bàn để khán giả và người đang chờ chuyển qua lại
+function drawGames(group) {
+  const box = $('games');
+  box.hidden = !group || inGame() || room.games.length < 2;
+  if (box.hidden) return box.replaceChildren();
+  const had = box.contains(document.activeElement) ? document.activeElement.dataset.no : null;
+  box.replaceChildren(...room.games.map((g) => {
+    const b = el('button', { type: 'button', onclick: () => send({ t: 'view', no: g.no }) },
+      el('b', { textContent: `Bàn ${g.no}` }),
+      el('span', { textContent: g.status === 'over' ? (g.winner < 0 ? 'Hòa' : `${g.names[g.winner]} thắng`) : `${g.names[0]} gặp ${g.names[1]}` }));
+    b.dataset.no = g.no;
+    b.setAttribute('aria-pressed', g.no === room.no);
+    return b;
+  }));
+  if (had) box.querySelector(`[data-no="${had}"]`)?.focus();
 }
 
 function drawRanking(group) {
   $('ranking').hidden = !group;
   if (!group) return;
-  const playing = room.status === 'playing' ? room.seats.map((s) => s?.id) : [];
+  const playing = new Map(room.games.filter((g) => g.status === 'playing').flatMap((g) => g.ids.map((id) => [id, g.no])));
   let rank = 0, prev = null;
   $('rows').replaceChildren(...room.table.map((p, k) => {
     if (!prev || prev.pts !== p.pts || prev.loss !== p.loss || prev.win !== p.win) rank = k + 1;
     prev = p;
-    const side = playing.indexOf(p.id);
-    const note = side >= 0 ? 'đang đánh' : p.gone ? 'đã nghỉ' : p.online ? '' : 'mất kết nối';
+    const note = playing.has(p.id) ? (room.games.length > 1 ? `đang đánh ở bàn ${playing.get(p.id)}` : 'đang đánh') : p.gone ? 'đã nghỉ' : p.online ? '' : 'mất kết nối';
     const who = el('td', {}, el('b', { textContent: p.name + (p.id === me ? ' (bạn)' : '') }));
     if (note) who.append(el('small', { textContent: note }));
     return el('tr', { className: `${p.id === me ? 'me-row' : ''}${p.gone ? ' gone' : ''}` },
       el('td', { textContent: rank, className: rank === 1 && p.pts ? 'first' : '' }), who,
       el('td', { textContent: `${p.win}-${p.draw}-${p.loss}` }), el('td', { textContent: p.pts }));
   }));
-  const up = room.upNext;
-  $('up-next').textContent = up.length === 2 ? `Kế tiếp: ${up[0]} gặp ${up[1]}`
-    : up.length ? `Kế tiếp: ${up[0]} gặp người thắng`
-    : room.status === 'waiting' ? 'Cần ít nhất hai người để bắt đầu.' : 'Mời thêm người để xoay vòng.';
+  $('up-next').textContent = room.status === 'waiting' ? 'Cần ít nhất hai người để bắt đầu.'
+    : room.waiting.length ? `Đang chờ: ${room.waiting.join(', ')}` : 'Không ai phải chờ.';
 }
 
 function tick() {
   if (!room) return;
-  if (nextAt && $('count')) $('count').textContent = `Ván sau bắt đầu trong ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))} giây`;
+  if (nextAt && $('count')) $('count').textContent = `Ghép ván mới trong ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))} giây`;
   const bar = $('bar');
   if (!bar || deadline === null) return;
   const left = Math.max(0, deadline - Date.now());
@@ -563,12 +588,14 @@ function note(freq, at, len, type = 'triangle') {
   osc.stop(t + len);
 }
 
+const startSound = () => [392, 523].forEach((f, i) => note(f, i * .1, .14));
+
 function react(before) {
   if (room.moves.length > before.moves.length) {
     reveal(room.moves.at(-1));
     note(room.moves.length % 2 ? 420 : 330, 0, .09);
   }
-  if (before.status !== 'playing' && room.status === 'playing') [392, 523].forEach((f, i) => note(f, i * .1, .14));
+  if (before.status !== 'playing' && room.status === 'playing') startSound();
   if (before.status !== 'playing' || room.status !== 'over') return;
   const { winner } = room.result, seat = mySeat();
   if (seat >= 0 && winner === 1 - seat) return [330, 262, 196].forEach((f, i) => note(f, .15 + i * .16, .25));

@@ -48,6 +48,7 @@
 
   <main id="room" hidden>
     <section class="play">
+      <div class="tabs" id="games" role="group" aria-label="Chọn bàn để xem" hidden></div>
       <div class="players" id="players"></div>
       <p id="status" class="status" role="status"></p>
       <div class="frame"><div id="scroll" class="scroll"><div id="board" class="board" role="grid" aria-label="Bàn cờ"></div></div>
@@ -108,6 +109,11 @@
         <label><input type="radio" name="mode" value="king"><span>Thắng ở lại</span></label>
         <label><input type="radio" name="mode" value="round"><span>Vòng tròn</span></label>
         <p class="note" id="mode-note"></p></fieldset>
+      <fieldset id="boards-set" hidden><legend>Số bàn đánh cùng lúc</legend>
+        <label><input type="radio" name="boards" value="1"><span>1</span></label>
+        <label><input type="radio" name="boards" value="2"><span>2</span></label>
+        <label><input type="radio" name="boards" value="3"><span>3</span></label>
+        <label><input type="radio" name="boards" value="10" checked><span>Nhiều nhất có thể</span></label></fieldset>
       <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>

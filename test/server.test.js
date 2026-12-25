@@ -254,11 +254,11 @@ async function winAsX(clients, watcher) {
   await watcher.until(() => watcher.room.status === 'over');
   return [x, o];
 }
-async function group(client, mode, names) {
+async function group(client, mode, names, boards) {
   const all = [];
   for (const n of names) {
     const c = await client(n);
-    c.send(all.length ? { t: 'join', code: all[0].room.code } : { t: 'create', mode });
+    c.send(all.length ? { t: 'join', code: all[0].room.code } : { t: 'create', mode, boards });
     await c.until(() => c.room);
     all.push(c);
   }
@@ -273,9 +273,8 @@ test('xoay vòng: thắng ở lại, thua xuống cuối hàng, bảng xếp h�
   const a = all[0];
   assert.equal(a.room.mode, 'king');
   assert.deepEqual(names(a), ['A', 'B']);
-  assert.deepEqual(a.room.upNext, ['C']);
+  assert.deepEqual(a.room.waiting, ['C', 'D']);
   await winAsX(all, a);
-  assert.deepEqual(a.room.upNext, ['A', 'C']);
   await a.until(() => a.room.status === 'playing');
   assert.deepEqual(names(a), ['C', 'A']); // người mới vào đi trước
   await winAsX(all, a); // C hạ A
@@ -337,4 +336,68 @@ test('chơi nhanh không ghép vào phòng xoay vòng; cỡ bàn tùy chọn t�
     await b.until(() => b.room);
     assert.equal(b.room.size, want);
   }
+});
+
+// Mọi bàn đang chạy: người cầm X thắng
+async function winAll(all) {
+  const by = new Map(all.map((c) => [c.id, c]));
+  const games = all[0].room.games.filter((g) => g.status === 'playing');
+  await Promise.all(games.map((g) => winAsX(all, by.get(g.ids[0]))));
+  return games;
+}
+
+test('nhiều bàn: vòng tròn đánh song song, mỗi lượt mọi cặp gặp nhau đúng một lần', async (t) => {
+  const { client } = await setup(t, { gapMs: 60 });
+  const all = await group(client, 'round', ['A', 'B', 'C', 'D'], 10);
+  await all[3].until(() => all[3].room.games.length === 2);
+  const met = [];
+  for (let k = 0; k < 3; k++) {
+    await Promise.all(all.map((c) => c.until(() => c.room.status === 'playing' && c.room.games.length === 2 && c.room.games.every((g) => g.status === 'playing') && c.room.seats.some((s) => s.id === c.id))));
+    met.push(...(await winAll(all)).map((g) => [...g.names].sort().join('')));
+    // Mọi người đều phải thấy hết ván, kẻo vòng sau đọc nhầm trạng thái cũ
+    await Promise.all(all.map((c) => c.until(() => !c.room.games.some((g) => g.status === 'playing'))));
+  }
+  assert.deepEqual(met.sort(), ['AB', 'AC', 'AD', 'BC', 'BD', 'CD']);
+});
+
+test('nhiều bàn: ván độc lập, khán giả chuyển bàn, nước đi chỉ gửi cho người đang nhìn', async (t) => {
+  const { client } = await setup(t, { gapMs: 5000 });
+  const all = await group(client, 'king', ['A', 'B', 'C', 'D', 'E'], 10);
+  const [a, , c] = all;
+  await c.until(() => c.room.games.length === 2 && c.room.seats.some((s) => s.id === c.id));
+  assert.deepEqual(a.room.waiting, ['E']); // thắng ở lại luôn chừa người chờ
+  const v = await client('V');
+  v.send({ t: 'join', code: a.room.code, watch: true });
+  await v.until(() => v.room?.no === 1);
+  a.send({ t: 'move', i: 7 });
+  await v.until(() => v.room.moves.length === 1);
+  assert.equal(c.room.moves.length, 0);
+  v.send({ t: 'view', no: 2 });
+  await v.until(() => v.room.no === 2);
+  assert.deepEqual(v.room.seats.map((s) => s.name), ['C', 'D']);
+  a.send({ t: 'view', no: 2 }); // đang đánh thì không rời mắt khỏi bàn mình
+  c.send({ t: 'move', i: 7 });
+  await v.until(() => v.room.moves.length === 1);
+  assert.equal(a.room.no, 1);
+  c.send({ t: 'resign' });
+  await a.until(() => a.room.table.find((p) => p.name === 'D').win === 1);
+  assert.equal(a.room.status, 'playing');
+});
+
+test('nhiều bàn: người vào trễ được ghép ngay, không bắt cả phòng chờ', async (t) => {
+  const { client } = await setup(t, { gapMs: 30 });
+  const all = await group(client, 'round', ['A', 'B'], 10);
+  for (let k = 0; k < 2; k++) {
+    await all[0].until(() => all[0].room.status === 'playing');
+    await winAsX(all, all[0]);
+  }
+  await all[0].until(() => all[0].room.status === 'playing');
+  for (const n of ['C', 'D']) {
+    const x = await client(n);
+    x.send({ t: 'join', code: all[0].room.code });
+    await x.until(() => x.room);
+    all.push(x);
+  }
+  await all[2].until(() => all[2].room.games.length === 2);
+  assert.deepEqual(names(all[2]).sort(), ['C', 'D']);
 });
