@@ -292,6 +292,10 @@ function enterRoom(m) {
   pauseEnd = m.paused?.left == null ? null : Date.now() + m.paused.left;
   nextAt = m.nextIn == null ? null : Date.now() + m.nextIn;
   if (fresh) {
+    // Số ver đếm lại từ đầu ở mỗi phòng, nên bỏ hết những gì đang nhờ máy tính cho phòng cũ
+    botAsked = -1;
+    worker?.terminate();
+    worker = null;
     buildBoard(m.size);
     show();
     autoZoom();

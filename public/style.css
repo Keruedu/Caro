@@ -109,7 +109,7 @@ dialog .btn.solid { --face: var(--ground); --edge: #072c2d; color: var(--text); 
 .frame { position: relative; background: var(--wood); border-radius: 14px; padding: 8px; box-shadow: 0 8px 0 #072c2d; }
 .demo { justify-self: end; width: 100%; }
 .board.covered { visibility: hidden; }
-.board { background: var(--rule); margin-block: auto; position: relative; display: grid; gap: 1px; width: 100%; aspect-ratio: 1; touch-action: pan-x pan-y; user-select: none; border-radius: 7px; overflow: hidden; }
+.board { background: var(--rule); margin-block: auto; position: relative; display: grid; width: 100%; aspect-ratio: 1; touch-action: pan-x pan-y; user-select: none; border-radius: 7px; overflow: hidden; }
 .defs { position: absolute; }
 .scroll { display: grid; grid-template-columns: 100%; position: relative; touch-action: pan-x pan-y; aspect-ratio: 1; overflow: hidden; border-radius: 7px; }
 .scroll.zoomed { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--panel) var(--wood); }
@@ -151,10 +151,10 @@ dialog .btn.solid { --face: var(--ground); --edge: #072c2d; color: var(--text); 
 }
 /* Mặt bàn như giấy ô ly: một màu nền dịu, vạch đậm mỗi năm ô để dễ dò */
 .cell { display: grid; place-items: center; background: var(--paper); }
-.cell:nth-child(5n):not(:last-child) { border-right: 1px solid var(--rule-bold); }
-.row:nth-child(5n):not(:last-child) .cell { border-bottom: 1px solid var(--rule-bold); }
+.cell:nth-child(5n):not(:last-child) { border-right-color: var(--rule-bold); }
+.row:nth-child(5n):not(:last-child) .cell { border-bottom-color: var(--rule-bold); }
 
-.cell { appearance: none; border: 0 solid; border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; aspect-ratio: 1; position: relative; }
+.cell { appearance: none; border: solid var(--rule); border-width: 0 1px 1px 0; /* Viền luôn tròn pixel, khe hở thì có lúc mất vạch */ border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; aspect-ratio: 1; position: relative; }
 .cell:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 .mark { width: 92%; height: 92%; fill: none; stroke: var(--c); stroke-width: 19; stroke-linecap: round; display: block; }
 .edge { stroke: var(--e); }
