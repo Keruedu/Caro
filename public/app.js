@@ -384,9 +384,11 @@ setInterval(tick, 250);
 // ---------- phóng to, kéo bàn ----------
 
 let zoom = 1;
+// Phóng tối đa tới khi ô rộng khoảng 60px
+const maxZoom = () => Math.max(2, Math.ceil(60 / (box.clientWidth / room.size)));
 const box = $('scroll');
 function setZoom(z, keep = true) {
-  z = Math.min(6, Math.max(1, z));
+  z = Math.min(maxZoom(), Math.max(1, z));
   // Giữ nguyên điểm đang ở giữa khung
   const cx = (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth, cy = (box.scrollTop + box.clientHeight / 2) / box.scrollHeight;
   zoom = z;
@@ -394,7 +396,7 @@ function setZoom(z, keep = true) {
   $('board').style.width = `${z * 100}%`;
   if (keep) box.scrollTo(cx * box.scrollWidth - box.clientWidth / 2, cy * box.scrollHeight - box.clientHeight / 2);
   $('zoom-out').disabled = $('zoom-fit').disabled = z === 1;
-  $('zoom-in').disabled = z === 6;
+  $('zoom-in').disabled = z === maxZoom();
   hint();
 }
 // Bàn lớn thì mở sẵn ở mức ô đủ to để nhìn và bấm
@@ -415,8 +417,12 @@ function reveal(i, always) {
     behavior: always || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
   });
 }
-$('zoom-in').onclick = () => setZoom(zoom + .5);
-$('zoom-out').onclick = () => setZoom(zoom - .5);
+$('zoom-in').onclick = () => {
+  // Bàn lớn đang thu hết cỡ: nhảy thẳng tới mức ô dễ bấm, ngay chỗ vừa đánh
+  if (zoom === 1 && box.clientWidth / room.size < 24) autoZoom();
+  else setZoom(zoom * 1.4);
+};
+$('zoom-out').onclick = () => setZoom(zoom / 1.4 < 1.1 ? 1 : zoom / 1.4);
 $('zoom-fit').onclick = () => setZoom(1);
 
 // Kéo bàn bằng chuột (cảm ứng thì trình duyệt tự cuộn)

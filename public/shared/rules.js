@@ -2,7 +2,7 @@
 // Bàn cờ là mảng phẳng size*size: 0 = trống, 1 = X, 2 = O.
 
 export const MIN_SIZE = 10;
-export const MAX_SIZE = 50;
+export const MAX_SIZE = 100;
 export const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 
 /**

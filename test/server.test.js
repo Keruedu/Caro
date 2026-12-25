@@ -322,16 +322,16 @@ test('xoay vòng: rời giữa ván bị thua, thiếu người thì chờ, có 
   await v.until(() => v.lobby?.rooms.length === 0);
 });
 
-test('chơi nhanh không ghép vào phòng xoay vòng; cỡ bàn tùy chọn từ 10 tới 50', async (t) => {
+test('chơi nhanh không ghép vào phòng xoay vòng; cỡ bàn tùy chọn từ 10 tới 100', async (t) => {
   const { client } = await setup(t);
   const a = await client('A'), b = await client('B');
-  a.send({ t: 'create', mode: 'round', size: 50 });
+  a.send({ t: 'create', mode: 'round', size: 100 });
   await a.until(() => a.room);
-  assert.equal(a.room.size, 50);
+  assert.equal(a.room.size, 100);
   b.send({ t: 'quick' });
   await b.until(() => b.room);
   assert.notEqual(b.room.code, a.room.code);
-  for (const [size, want] of [[10, 10], [23, 23], [9, 15], [51, 15], [12.5, 15]]) {
+  for (const [size, want] of [[10, 10], [23, 23], [9, 15], [101, 15], [12.5, 15]]) {
     b.room = null;
     b.send({ t: 'create', size });
     await b.until(() => b.room);

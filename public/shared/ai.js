@@ -93,7 +93,9 @@ export class Engine {
     this.ev = new Int32Array(2 * n);
     this.total = [0, 0];
     this.near = new Uint8Array(n);
-    this.busy = new Uint16Array(size); // Số quân nằm cách hàng này tối đa 5 hàng
+    // Số quân nằm cách hàng / cột này tối đa 5 ô, để bỏ qua vùng trống khi quét
+    this.busy = new Uint16Array(size);
+    this.busyCol = new Uint16Array(size);
     this.count = 0;
     this.h1 = 0;
     this.h2 = 0;
@@ -180,6 +182,8 @@ export class Engine {
     for (const q of this.nearList[i]) this.near[q] += sign;
     const y = Math.floor(i / this.size);
     for (let r = Math.max(0, y - 5); r <= Math.min(this.size - 1, y + 5); r++) this.busy[r] += sign;
+    const x = i % this.size;
+    for (let r = Math.max(0, x - 5); r <= Math.min(this.size - 1, x + 5); r++) this.busyCol[r] += sign;
     this.h1 ^= this.z1[c * n + i];
     this.h2 ^= this.z2[c * n + i];
     if (sign < 0) {
@@ -198,14 +202,24 @@ export class Engine {
   put(i, c) { this.apply(i, c, 1); }
   take(i, c) { this.apply(i, c, -1); }
 
+  // Khoảng cột có quân: [đầu, cuối)
+  columns() {
+    const { busyCol, size } = this;
+    let lo = 0, hi = size;
+    while (lo < hi && !busyCol[lo]) lo++;
+    while (hi > lo && !busyCol[hi - 1]) hi--;
+    return [lo, hi];
+  }
+
   // Ô trống có thế mạnh nhất của màu c
   strongest(c) {
     let best = -1, max = -1;
     const { size, board, cls, busy } = this;
     const off = c * this.n;
+    const [lo, hi] = this.columns();
     for (let y = 0; y < size; y++) {
       if (!busy[y]) continue;
-      for (let i = y * size, end = i + size; i < end; i++) {
+      for (let i = y * size + lo, end = y * size + hi; i < end; i++) {
         if (board[i] === 0 && cls[off + i] > max) { max = cls[off + i]; best = i; }
       }
     }
@@ -213,13 +227,17 @@ export class Engine {
   }
 
   candidates(s, limit, onlyThreats) {
-    const { n, board, cls, order, near } = this;
+    const { n, size, board, cls, order, near, busy } = this;
     const a = s * n, b = (1 - s) * n;
     const list = [];
-    for (let i = 0; i < n; i++) {
-      if (!near[i] || board[i]) continue;
-      if (onlyThreats && cls[a + i] < FOUR && cls[b + i] < FOUR) continue;
-      list.push({ i, v: order[a + i] * 1.15 + order[b + i] });
+    const [lo, hi] = this.columns();
+    for (let y = 0; y < size; y++) {
+      if (!busy[y]) continue;
+      for (let i = y * size + lo, end = y * size + hi; i < end; i++) {
+        if (!near[i] || board[i]) continue;
+        if (onlyThreats && cls[a + i] < FOUR && cls[b + i] < FOUR) continue;
+        list.push({ i, v: order[a + i] * 1.15 + order[b + i] });
+      }
     }
     list.sort((p, q) => q.v - p.v);
     if (list.length > limit) list.length = limit;
@@ -280,6 +298,18 @@ export class Engine {
     return best;
   }
 
+  // Các ô mà màu c đánh vào sẽ tạo được tứ
+  foursOf(c) {
+    const { size, board, cls, busy } = this;
+    const off = c * this.n, list = [];
+    const [lo, hi] = this.columns();
+    for (let y = 0; y < size; y++) {
+      if (!busy[y]) continue;
+      for (let i = y * size + lo, end = y * size + hi; i < end; i++) if (board[i] === 0 && cls[off + i] >= FOUR) list.push(i);
+    }
+    return list;
+  }
+
   // Tìm đường thắng bằng chuỗi tứ liên tiếp. Trả về nước đầu tiên hoặc -1.
   fours(c, depth, budget) {
     if (budget.left-- <= 0) return -1;
@@ -289,8 +319,8 @@ export class Engine {
     const forced = theirs.cls === FIVE ? theirs.idx : -1;
     if (forced < 0 && mine.cls === OPEN4) return mine.idx;
     if (depth <= 0 || mine.cls < FOUR) return -1;
-    for (let i = 0; i < this.n; i++) {
-      if (this.board[i] || this.cls[c * this.n + i] < FOUR || (forced >= 0 && i !== forced)) continue;
+    for (const i of this.foursOf(c)) {
+      if (forced >= 0 && i !== forced) continue;
       this.put(i, c);
       const reply = this.strongest(c);
       let ok = false;
