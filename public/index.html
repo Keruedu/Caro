@@ -90,14 +90,16 @@
         <canvas id="map" class="map" aria-hidden="true" hidden></canvas>
       </div>
       <div class="under">
-      <div class="emotes" id="emotes" role="group" aria-label="Thả cảm xúc" hidden></div>
+      <div class="feel" id="feel" hidden>
+        <button class="btn small" id="emote-open" type="button" aria-label="Thả cảm xúc" title="Thả cảm xúc" aria-expanded="false" aria-controls="emotes">😊</button>
+        <div class="emotes" id="emotes" role="group" aria-label="Thả cảm xúc"></div>
+      </div>
       <div class="zoom" role="group" aria-label="Phóng to bàn cờ">
         <button class="btn small" id="zoom-out" aria-label="Thu nhỏ">−</button>
         <button class="btn small" id="zoom-fit" aria-label="Vừa khung" title="Vừa khung"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>
         <button class="btn small" id="zoom-in" aria-label="Phóng to">+</button>
       </div>
       </div>
-      <p id="tap-hint" class="hint" hidden></p>
     </section>
     <aside class="side">
       <div id="ask" class="ask" hidden>

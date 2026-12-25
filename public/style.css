@@ -104,15 +104,16 @@ dialog .btn.solid { --face: var(--ground); --edge: #072c2d; color: var(--text); 
 /* ---------- Bàn cờ ---------- */
 .frame { position: relative; background: var(--grout); border-radius: 14px; padding: 8px; box-shadow: 0 8px 0 #072c2d; }
 .demo { justify-self: end; width: 100%; }
-.board { position: relative; display: grid; gap: 1px; width: 100%; aspect-ratio: 1; touch-action: pan-x pan-y; user-select: none; border-radius: 7px; overflow: hidden; }
+.board { margin-block: auto; position: relative; display: grid; gap: 1px; width: 100%; aspect-ratio: 1; touch-action: pan-x pan-y; user-select: none; border-radius: 7px; overflow: hidden; }
 .defs { position: absolute; }
-.scroll { position: relative; touch-action: pan-x pan-y; aspect-ratio: 1; overflow: hidden; border-radius: 7px; }
+.scroll { display: grid; grid-template-columns: 100%; position: relative; touch-action: pan-x pan-y; aspect-ratio: 1; overflow: hidden; border-radius: 7px; }
 .scroll.zoomed { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) var(--grout); }
 .scroll.dragging, .scroll.dragging .cell { cursor: grabbing !important; }
 .zoom { display: flex; gap: 8px; }
 .zoom .btn { min-width: 42px; padding-inline: 9px; display: grid; place-items: center; }
 .under { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 16px; margin-top: 20px; }
 .emotes { display: flex; gap: 5px; }
+#emote-open { display: none; padding: 0; width: 44px; font-size: 1.35rem; line-height: 1; }
 .emotes button { width: 41px; height: 41px; font-size: 1.3rem; line-height: 1; background: var(--panel); border: 0; border-radius: 12px; cursor: pointer; padding: 0; }
 .emotes button:hover { background: var(--panel-up); }
 .emotes button:active { transform: scale(.88); }
@@ -238,7 +239,6 @@ dialog .btn.solid { --face: var(--ground); --edge: #072c2d; color: var(--text); 
 #count { font: 500 .9rem/1.4 var(--body); color: var(--muted); }
 .status.mine { color: var(--gold); }
 .status.over { color: var(--text); font-weight: 800; font-size: 1.45rem; }
-.hint { color: var(--muted); font-size: .875rem; text-align: center; padding-top: 16px; }
 .wait {
   position: absolute; z-index: 5; inset: 0; margin: auto; width: min(320px, 100% - 32px); max-height: calc(100% - 12px); overflow: auto; height: fit-content; padding: 22px 20px 24px; text-align: center;
   display: grid; justify-items: center; gap: 10px; background: var(--panel); border-radius: 18px; box-shadow: 0 6px 0 #072c2d;
@@ -365,7 +365,7 @@ fieldset input:focus-visible + span { outline: 3px solid var(--accent-deep); out
 dialog .btn.quiet { color: var(--ink-soft); }
 dialog .btn.quiet:hover { color: var(--ink); }
 
-.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--tile); color: var(--ink); font-weight: 500; padding: 12px 20px; border-radius: 12px; box-shadow: 0 4px 0 #072c2d; max-width: calc(100% - 32px); width: max-content; z-index: 10; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--tile); color: var(--ink); font-weight: 500; padding: 12px 20px; border-radius: 12px; box-shadow: 0 4px 0 #072c2d; max-width: calc(100% - 32px); width: max-content; z-index: 10; pointer-events: none; }
 .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
 .confetti span { position: absolute; top: -60px; width: var(--s); height: var(--s); animation: fall linear both; }
 @keyframes fall { to { transform: translateY(calc(100vh + 120px)) rotate(var(--r)); } }
@@ -378,11 +378,22 @@ dialog .btn.quiet:hover { color: var(--ink); }
   .play, .play:has(.tabs:not([hidden])) { max-width: 640px; min-width: 0; }
   .side { width: 100%; max-width: 640px; justify-self: center; }
   #room { padding-bottom: 96px; }
+  /* Một hàng nút dưới bàn, chừa chỗ bên phải cho nút chat nổi */
+  .under { position: relative; justify-content: flex-start; gap: 10px 8px; margin-top: 14px; padding-right: 60px; }
+  .actions { display: contents; }
+  .actions .btn { flex: 1 1 auto; padding-inline: 8px; font-size: .9375rem; min-height: 44px; }
+  .actions:has(#resign:not([hidden])) #see-cup { order: 2; flex-basis: 100%; }
+  .zoom .btn, #emote-open { min-height: 44px; min-width: 44px; }
+  #emote-open { display: block; }
+  .feel .emotes { display: none; }
+  .feel.open .emotes { display: flex; position: absolute; z-index: 6; left: 0; bottom: calc(100% + 8px); padding: 8px; background: var(--panel); border-radius: 16px; box-shadow: 0 4px 0 #072c2d, 0 0 0 2px var(--line); }
+  .feel .emotes button { background: var(--ground); }
+  .toast { bottom: 92px; }
   .chat-open {
-    position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 6; width: 58px; height: 58px;
-    display: grid; place-items: center; background: var(--tile); color: var(--ink); border: 0; border-radius: 18px; box-shadow: 0 4px 0 #7fa79b, 0 8px 22px rgb(0 0 0 / .35); cursor: pointer;
+    position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 6; width: 52px; height: 46px;
+    display: grid; place-items: center; background: var(--tile); color: var(--ink); border: 0; border-radius: 14px; box-shadow: 0 4px 0 #7fa79b, 0 6px 16px rgb(0 0 0 / .3); cursor: pointer;
   }
-  .chat-open .icon { width: 28px; height: 28px; }
+  .chat-open .icon { width: 26px; height: 26px; }
   #unread { position: absolute; top: -7px; right: -7px; min-width: 25px; height: 25px; padding: 0 6px; border-radius: 13px; background: #c93522; color: #fff; font: 600 .8125rem/25px var(--body); text-align: center; }
   .chat { display: none; }
   .chat.open {
@@ -403,8 +414,21 @@ dialog .btn.quiet:hover { color: var(--ink); }
   .wait strong { font-size: 2.3rem; }
   .cup { padding: 10px 16px 18px; }
   .frame { padding: 5px; border-radius: 11px; }
+  /* Trong phòng: thanh trên cùng gọn lại và chứa luôn dòng trạng thái */
+  body:has(#room:not([hidden])) .top { padding: 4px 0; }
+  body:has(#room:not([hidden])) .me { display: none; }
+  body:has(#room:not([hidden])) .brand { font-size: 0; }
+  #room { padding-top: 2px; }
+  #room .status { position: absolute; top: 4px; left: 60px; right: 104px; height: 44px; min-height: 0; font-size: 1.05rem; line-height: 1.15; overflow: hidden; }
+  #room .status #count { font-size: .8125rem; line-height: 1.2; }
+  /* Bàn tràn hai mép và cao hết phần màn hình còn trống */
+  #room .frame { margin: 8px -12px 0; padding: 4px 0; border-radius: 0; box-shadow: 0 4px 0 #072c2d; }
+  .scroll { aspect-ratio: auto; border-radius: 0; height: clamp(100vw, var(--want), 100vh - 186px); height: clamp(100vw, var(--want), 100svh - 186px); }
+  .scroll.zoomed { overscroll-behavior: auto; scrollbar-width: none; }
+  .play:has(.tabs:not([hidden])) .scroll { height: clamp(100vw, var(--want), 100svh - 250px); }
+  .board { border-radius: 0; }
   .players { gap: 8px; }
-  .player { padding: 7px 10px 9px 7px; column-gap: 8px; }
+  .player { padding: 5px 10px 7px 6px; column-gap: 8px; }
   .player .tile { width: 36px; height: 36px; }
   .player .num { font-size: 1.5rem; }
   .status { min-height: 44px; font-size: 1.1rem; }
@@ -416,7 +440,7 @@ dialog .btn.quiet:hover { color: var(--ink); }
   .versus > div { padding: 8px 6px; }
   .versus .tile { width: 34px; height: 34px; }
   .versus strong { font-size: 1.7rem; }
-  .map { right: 14px; bottom: 14px; width: 78px; }
+  .map { right: 12px; bottom: 16px; width: 78px; }
   .map.flip { left: 12px; top: 12px; }
   .mode strong { font-size: 1.2rem; }
   .rooms-head h2 { font-size: 1.3rem; }

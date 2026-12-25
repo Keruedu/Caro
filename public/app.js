@@ -307,6 +307,7 @@ function enterRoom(m) {
 function buildBoard(size) {
   const b = $('board');
   b.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  $('scroll').style.setProperty('--want', `${size * CELL}px`);
   cells = [];
   drawn = [];
   picked = -1;
@@ -431,9 +432,9 @@ function drawRoom() {
   drawGuess(seat);
   drawCup();
   drawPodium(host);
-  $('emotes').hidden = status === 'waiting';
+  $('feel').hidden = status === 'waiting';
   drawResult(group, rematch);
-  hint();
+  if (status === 'playing' && coarse()) tip('pinch', 'Chụm hai ngón để phóng to, vuốt để dời bàn.');
 }
 
 // Danh sách bàn để khán giả và người đang chờ chuyển qua lại
@@ -490,6 +491,7 @@ setInterval(tick, 250);
 // ---------- phóng to, kéo bàn ----------
 
 let zoom = 1;
+const CELL = 34; // Cỡ ô vừa ngón tay
 // Phóng tối đa tới khi ô rộng khoảng 60px
 const maxZoom = () => Math.max(2, Math.ceil(60 / (box.clientWidth / room.size)));
 const box = $('scroll');
@@ -500,12 +502,12 @@ const center = () => [box.clientWidth / 2, box.clientHeight / 2];
 function setZoom(z, from = center(), to = from) {
   z = clampZoom(z);
   const side = box.clientWidth * zoom;
-  const cx = (box.scrollLeft + from[0]) / side, cy = (box.scrollTop + from[1]) / side;
+  const cx = (box.scrollLeft + from[0]) / side, cy = (box.scrollTop + from[1] - $('board').offsetTop) / side;
   zoom = z;
   box.classList.toggle('zoomed', z > 1);
   $('board').style.width = `${z * 100}%`;
   $('board').classList.toggle('fine', cells[0]?.offsetWidth < 16);
-  box.scrollTo(cx * box.clientWidth * z - to[0], cy * box.clientWidth * z - to[1]);
+  box.scrollTo(cx * box.clientWidth * z - to[0], cy * box.clientWidth * z - to[1] + $('board').offsetTop);
   $('zoom-out').disabled = z === 1;
   // Màn hình cảm ứng không có nút + và −, nên nút này đổi qua lại giữa hai mức
   $('zoom-fit').disabled = z === 1 && !coarse();
@@ -514,14 +516,14 @@ function setZoom(z, from = center(), to = from) {
   $('zoom-fit').title = grow ? 'Phóng to' : 'Vừa khung';
   $('zoom-fit').setAttribute('aria-label', $('zoom-fit').title);
   $('zoom-in').disabled = z === maxZoom();
-  hint();
   drawMap();
 }
 // Bàn lớn thì mở sẵn ở mức ô đủ to để nhìn và bấm
 function autoZoom() {
   setZoom(1);
   const cell = box.clientWidth / room.size;
-  if (cell < 24) setZoom(Math.ceil((26 / cell) * 4) / 4);
+  if (coarse()) setZoom(Math.max(box.clientHeight / box.clientWidth, CELL / cell)); // Điện thoại: phủ kín khung cao
+  else if (cell < 24) setZoom(Math.ceil((26 / cell) * 4) / 4);
   const at = room.moves.at(-1);
   if (at !== undefined) reveal(at, true);
 }
@@ -543,8 +545,8 @@ $('zoom-in').onclick = () => {
 $('zoom-out').onclick = () => setZoom(zoom / 1.4 < 1.1 ? 1 : zoom / 1.4);
 $('zoom-fit').onclick = () => {
   if (zoom > 1) return setZoom(1);
-  if (box.clientWidth / room.size < 24) autoZoom();
-  else setZoom(2);
+  autoZoom();
+  if (zoom === 1) setZoom(2);
 };
 
 // Chụm hai ngón: trong lúc chụm chỉ co giãn hình cho mượt, nhấc tay mới dàn lại bàn
@@ -563,9 +565,10 @@ box.addEventListener('touchstart', (e) => {
   if (e.touches.length !== 2) return endPinch();
   e.preventDefault();
   unpick();
+  local.set('caro-tip-pinch', '1');
   const from = middle(e.touches);
   pinch = { gap: span(e.touches), base: zoom, z: zoom, from, to: from };
-  $('board').style.transformOrigin = `${box.scrollLeft + from[0]}px ${box.scrollTop + from[1]}px`;
+  $('board').style.transformOrigin = `${box.scrollLeft + from[0]}px ${box.scrollTop + from[1] - $('board').offsetTop}px`;
 }, { passive: false });
 box.addEventListener('touchmove', (e) => {
   if (!pinch || e.touches.length !== 2) return;
@@ -599,7 +602,7 @@ function paintMap() {
   if (map.width !== px) map.width = map.height = px;
   // Tránh sang góc đối diện để không che mất góc dưới bên phải của bàn
   const rest = [box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
-  map.classList.toggle('flip', box.scrollLeft > rest[0] / 2 && box.scrollTop > rest[1] / 2);
+  map.classList.toggle('flip', box.scrollLeft > rest[0] / 2 && (rest[1] < 2 || box.scrollTop > rest[1] / 2));
   const g = map.getContext('2d'), unit = px / room.size, dot = Math.max(unit, 3 * devicePixelRatio);
   g.fillStyle = '#f4faf6';
   g.fillRect(0, 0, px, px);
@@ -610,15 +613,15 @@ function paintMap() {
   const { moves } = room;
   if (moves.length) put(moves.at(-1), '#5cc4b6', dot * 3);
   moves.forEach((i, k) => put(i, k & 1 ? '#1f5bb0' : '#e5432d', dot));
-  const at = px / box.scrollWidth, w = box.clientWidth * at, x = box.scrollLeft * at, y = box.scrollTop * at;
+  const at = px / box.scrollWidth, w = box.clientWidth * at, h = Math.min(px, box.clientHeight * at), x = box.scrollLeft * at, y = box.scrollTop * at;
   g.fillStyle = 'rgba(10, 58, 59, .16)';
   g.beginPath();
   g.rect(0, 0, px, px);
-  g.rect(x, y, w, w);
+  g.rect(x, y, w, h);
   g.fill('evenodd');
   g.lineWidth = 2 * devicePixelRatio;
   g.strokeStyle = '#0a3a3b';
-  g.strokeRect(x + g.lineWidth / 2, y + g.lineWidth / 2, w - g.lineWidth, w - g.lineWidth);
+  g.strokeRect(x + g.lineWidth / 2, y + g.lineWidth / 2, w - g.lineWidth, h - g.lineWidth);
 }
 let mapIdle;
 function wakeMap() {
@@ -629,7 +632,7 @@ function wakeMap() {
 box.addEventListener('scroll', () => { wakeMap(); drawMap(); }, { passive: true });
 function jump(e) {
   const r = map.getBoundingClientRect();
-  box.scrollTo((e.clientX - r.left) / r.width * box.scrollWidth - box.clientWidth / 2, (e.clientY - r.top) / r.height * box.scrollHeight - box.clientHeight / 2);
+  box.scrollTo((e.clientX - r.left) / r.width * box.scrollWidth - box.clientWidth / 2, (e.clientY - r.top) / r.height * box.scrollWidth - box.clientHeight / 2);
 }
 map.onpointerdown = (e) => { wakeMap(); map.setPointerCapture(e.pointerId); jump(e); };
 map.onpointermove = (e) => { if (map.hasPointerCapture(e.pointerId)) jump(e); };
@@ -652,9 +655,11 @@ for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => 
 
 // Ô quá nhỏ trên màn hình cảm ứng: chạm hai lần để khỏi đánh nhầm
 const tiny = () => coarse() && cells[0]?.offsetWidth < 32;
-function hint() {
-  $('tap-hint').hidden = !(coarse() && room.status === 'playing');
-  $('tap-hint').textContent = `${tiny() && mySeat() >= 0 ? 'Chạm một lần để chọn ô, chạm lần nữa để đánh. ' : ''}Chụm hai ngón để phóng to.`;
+// Mỗi mẹo chỉ nhắc một lần trên một máy
+function tip(key, text) {
+  if (local.get(`caro-tip-${key}`)) return;
+  local.set(`caro-tip-${key}`, '1');
+  toast(text);
 }
 window.addEventListener('resize', () => { if (room) setZoom(zoom); });
 function unpick() { cells[picked]?.classList.remove('pick'); picked = -1; }
@@ -669,6 +674,7 @@ $('board').onclick = (e) => {
     unpick();
     picked = i;
     c.classList.add('pick');
+    tip('tap', 'Ô đang nhỏ: chạm lần nữa để đánh.');
     return;
   }
   unpick();
@@ -754,7 +760,14 @@ function openChat(on) {
 $('chat-open').onclick = () => { openChat(true); $('chat').focus({ preventScroll: true }); };
 $('chat-close').onclick = () => { openChat(false); $('chat-open').focus(); };
 $('chat-box').onkeydown = (e) => { if (e.key === 'Escape' && chatOpen()) $('chat-close').click(); };
-narrow.onchange = () => { unread = 0; openChat(false); };
+// Màn hình hẹp: các nút của ván nằm chung một hàng ngay dưới bàn
+const placeActions = () => {
+  const actions = document.querySelector('.actions');
+  if (narrow.matches) document.querySelector('.under').prepend(actions);
+  else $('ask').after(actions);
+};
+placeActions();
+narrow.onchange = () => { unread = 0; openChat(false); placeActions(); };
 // Bàn phím ảo che đáy màn hình: đẩy khung chat lên trên nó
 const view = window.visualViewport;
 view?.addEventListener('resize', () => {
@@ -860,8 +873,14 @@ function drawGuess(seat) {
 
 // ---------- cảm xúc ----------
 
+function openFeel(on) {
+  $('feel').classList.toggle('open', on);
+  $('emote-open').setAttribute('aria-expanded', on);
+}
+$('emote-open').onclick = () => openFeel(!$('feel').classList.contains('open'));
+addEventListener('pointerdown', (e) => { if (!$('feel').contains(e.target)) openFeel(false); });
 $('emotes').replaceChildren(...EMOTES.map(([icon, label], e) => {
-  const b = el('button', { type: 'button', textContent: icon, onclick: () => send({ t: 'emote', e }) });
+  const b = el('button', { type: 'button', textContent: icon, onclick: () => { send({ t: 'emote', e }); openFeel(false); } });
   b.setAttribute('aria-label', label);
   return b;
 }));
