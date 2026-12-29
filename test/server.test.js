@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { startServer } from '../server/index.js';
 
 async function setup(t, options = {}) {
-  const srv = await startServer(options);
+  const srv = await startServer({ toss: false, ...options }); // Oẳn tù tì có bài thử riêng
   t.after(() => srv.stop());
   const client = async (name, token = randomUUID()) => {
     const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
@@ -597,4 +597,128 @@ test('đánh với máy: tạm dừng không giới hạn, máy không đánh kh
   a.send({ t: 'botmove', i: 10, ver: a.room.ver });
   await a.until(() => a.room.moves.length === 2);
   assert.equal(a.room.moves[1], 10);
+});
+
+// ---------- oẳn tù tì: 0 kéo, 1 búa, 2 bao ----------
+
+const TOSS = { toss: true, showMs: 30 };
+
+test('oẳn tù tì: giữ kín tay tới lúc lật, người thắng cầm X, ván sau đổi bên', async (t) => {
+  const { client } = await setup(t, { ...TOSS, showMs: 200 });
+  const [a, b] = await pair(client);
+  const v = await client('Khách xem');
+  v.send({ t: 'join', code: a.room.code, watch: true });
+  await v.until(() => v.room?.toss);
+  for (const m of [{ t: 'move', i: 1 }, { t: 'pause' }, { t: 'resign' }, { t: 'hand', h: 9 }]) a.send(m);
+  v.send({ t: 'guess', side: 0 });
+  v.send({ t: 'hand', h: 1 });
+  a.send({ t: 'hand', h: 0 });
+  await Promise.all([a, b, v].map((c) => c.until(() => c.room.toss.ready[0])));
+  assert.equal(a.room.hand, 0);
+  a.send({ t: 'hand', h: 2 }); // Đã ra rồi thì không đổi được
+  for (const c of [b, v]) {
+    assert.equal(c.room.hand, null);
+    assert.equal(c.room.toss.hands, undefined, 'lộ tay của đối thủ');
+    assert.deepEqual(c.room.toss.ready, [true, false]);
+  }
+  b.send({ t: 'hand', h: 1 }); // Búa đập kéo
+  await v.until(() => v.room.toss?.stage === 'show');
+  assert.deepEqual([v.room.toss.hands, v.room.toss.winner, v.room.toss.auto], [[0, 1], 1, [false, false]]);
+  await Promise.all([a, b].map((c) => c.until(() => !c.room.toss)));
+  assert.deepEqual(a.room.seats.map((s) => s.id), [b.id, a.id]);
+  assert.deepEqual([a.room.status, a.room.moves, a.room.guesses], ['playing', [], [0, 0]]);
+  await play([b, a], [0]);
+  b.send({ t: 'resign' });
+  await a.until(() => a.room.status === 'over');
+  a.send({ t: 'rematch' });
+  b.send({ t: 'rematch' });
+  await a.until(() => a.room.status === 'playing');
+  assert.equal(a.room.toss, undefined);
+  assert.equal(a.room.seats[0].id, a.id);
+});
+
+test('oẳn tù tì: đủ chín cách ra, hòa thì ra lại, hòa ba lần thì bốc thăm', async (t) => {
+  const { client } = await setup(t, TOSS);
+  await Promise.all([0, 1, 2].flatMap((x) => [0, 1, 2].map(async (y) => {
+    const [a, b] = await pair(client);
+    for (let round = 1; round <= (x === y ? 3 : 1); round++) {
+      await a.until(() => a.room.toss?.round === round && a.room.toss.stage === 'pick');
+      a.send({ t: 'hand', h: x });
+      b.send({ t: 'hand', h: y });
+      await a.until(() => a.room.toss?.round === round && a.room.toss.stage === 'show');
+    }
+    const { winner, lot } = a.room.toss;
+    if (x === y) assert.ok(lot && (winner === 0 || winner === 1));
+    else assert.equal(winner, { '10': 0, '21': 0, '02': 0 }[`${x}${y}`] ?? 1, `${x} gặp ${y}`);
+    await a.until(() => !a.room.toss);
+    assert.equal(a.room.seats[0].id, [a, b][winner].id);
+  })));
+});
+
+test('oẳn tù tì: hết giờ thì máy ra giúp; rời lúc này không bị tính thua', async (t) => {
+  const { client } = await setup(t, { ...TOSS, timeUnit: 20 });
+  const [a, b] = await pair(client);
+  a.send({ t: 'hand', h: 1 });
+  await a.until(() => a.room.toss?.stage === 'show');
+  assert.deepEqual(a.room.toss.auto, [false, true]);
+  const [c, d] = await pair(client);
+  d.send({ t: 'leave' });
+  await c.until(() => c.room.status === 'waiting');
+  assert.equal(c.room.toss, undefined);
+  assert.equal(c.room.seats[0].score, 0);
+  await new Promise((r) => setTimeout(r, 300)); // Đồng hồ cũ không được làm gì nữa
+  assert.equal(c.room.status, 'waiting');
+  const e = await client('E');
+  e.send({ t: 'join', code: c.room.code });
+  await e.until(() => e.room?.toss);
+  assert.ok(b.room);
+});
+
+test('oẳn tù tì với máy chỉ khi chọn ngẫu nhiên', async (t) => {
+  const { client } = await setup(t, TOSS);
+  const a = await client('A');
+  a.send({ t: 'create', bot: 'easy', side: 'O' });
+  await a.until(() => a.room);
+  assert.equal(a.room.toss, undefined);
+  a.send({ t: 'create', bot: 'easy', side: 'random' });
+  await a.until(() => a.room.toss);
+  assert.deepEqual(a.room.toss.ready, [false, true]);
+  for (let n = 0; n < 4 && a.room.toss; n++) {
+    a.send({ t: 'hand', h: n % 3 });
+    await a.until(() => a.room.toss?.stage !== 'pick');
+    await a.until(() => a.room.toss?.stage !== 'show');
+  }
+  assert.equal(a.room.status, 'playing');
+});
+
+test('vòng tròn hai lượt: lượt về đổi bên, ngang nhau mới oẳn tù tì', async (t) => {
+  const { client } = await setup(t, { ...TOSS, gapMs: 10 });
+  const ps = [await client('A'), await client('B'), await client('C')];
+  ps[0].send({ t: 'create', mode: 'round', laps: 2, cap: 3 });
+  await ps[0].until(() => ps[0].room);
+  const opened = [];
+  const seen = new Set();
+  let tosses = 0;
+  ps[1].send({ t: 'join', code: ps[0].room.code });
+  await ps[0].until(() => ps[0].room.joined === 2);
+  ps[2].send({ t: 'join', code: ps[0].room.code });
+  for (let n = 0; n < 6; n++) {
+    await ps[0].until(() => ps[0].room.status === 'playing' && ps[0].room.progress.done === n);
+    if (ps[0].room.toss) tosses++;
+    for (let k = 0; ps[0].room.toss && k < 4; k++) {
+      const r = ps[0].room.toss.round;
+      const [x, o] = ps[0].room.seats.map((s) => ps.find((p) => p.id === s.id));
+      x.send({ t: 'hand', h: 0 });
+      o.send({ t: 'hand', h: 1 });
+      await ps[0].until(() => !ps[0].room.toss || ps[0].room.toss.round > r);
+    }
+    const [x, o] = ps[0].room.seats.map((s) => s.id);
+    opened.push(`${x} ${o}`);
+    assert.ok(!seen.has(`${x} ${o}`), 'lượt về chưa đổi bên');
+    seen.add(`${x} ${o}`);
+    ps.find((p) => p.id === x).send({ t: 'resign' });
+    await ps[0].until(() => ps[0].room.progress.done === n + 1);
+  }
+  assert.equal(seen.size, 6);
+  assert.ok(tosses >= 1 && tosses <= 3, `oẳn tù tì ${tosses} lần`);
 });

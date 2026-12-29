@@ -89,6 +89,16 @@
           <button class="btn solid" id="result-again">Ván mới</button>
           <button class="btn small quiet" id="result-close">Xem lại bàn cờ</button>
         </section>
+        <section id="toss" class="toss" aria-labelledby="toss-h" hidden>
+          <header><h2 id="toss-h">Oẳn tù tì</h2><p id="toss-sub"></p></header>
+          <div class="ring">
+            <div class="fighter"><span class="arm" aria-hidden="true"><i></i></span><b></b><small></small></div>
+            <div class="fighter"><span class="arm" aria-hidden="true"><i></i></span><b></b><small></small></div>
+            <div class="fuse" aria-hidden="true"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="17" pathLength="1" id="fuse"/></svg><span id="toss-left"></span></div>
+          </div>
+          <div class="say" role="status"><p id="toss-say"></p></div>
+          <div class="throws" id="throws" role="group" aria-label="Chọn kéo, búa hoặc bao"></div>
+        </section>
         <section id="paused" class="wait" aria-labelledby="paused-h" hidden>
           <h2 id="paused-h">Đang tạm dừng</h2>
           <p id="paused-note"></p>
@@ -203,7 +213,7 @@
       <fieldset><legend>Bạn cầm</legend>
         <label><input type="radio" name="side" value="X" checked><span>X, đi trước</span></label>
         <label><input type="radio" name="side" value="O"><span>O, đi sau</span></label>
-        <label><input type="radio" name="side" value="random"><span>Ngẫu nhiên</span></label></fieldset>
+        <label><input type="radio" name="side" value="random"><span>Oẳn tù tì</span></label></fieldset>
       <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>

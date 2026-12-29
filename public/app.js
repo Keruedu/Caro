@@ -8,6 +8,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 const MODE = { king: 'thắng ở lại', round: 'vòng tròn', cup: 'loại trực tiếp' };
 const EMOTES = [['👍', 'Hay'], ['😂', 'Cười'], ['😮', 'Bất ngờ'], ['😭', 'Khóc'], ['🔥', 'Căng'], ['🤔', 'Suy nghĩ']];
+const HANDS = [['✌️', 'Kéo', 'cắt'], ['✊', 'Búa', 'đập'], ['🖐️', 'Bao', 'bọc']]; // Mỗi thứ thắng thứ đứng ngay trước nó
 const LEVEL = { easy: 'dễ', medium: 'vừa', hard: 'khó' };
 const TITLE = document.title;
 
@@ -122,7 +123,8 @@ window.addEventListener('popstate', navigate);
 $('brand').onclick = (e) => { e.preventDefault(); if (room) leave(); };
 
 const mySeat = () => (room ? room.seats.findIndex((s) => s?.id === me) : -1);
-const inGame = () => room?.status === 'playing' && mySeat() >= 0;
+// Đang oẳn tù tì ở phòng hai người thì chưa tính là vào ván
+const inGame = () => room?.status === 'playing' && mySeat() >= 0 && !(room.toss && room.mode === 'duel');
 const isJoined = () => room?.mode === 'duel' ? mySeat() >= 0 : !!room?.table.some((p) => p.id === me && !p.gone);
 const inTour = () => !!room?.tour && room.phase === 'running' && isJoined();
 const confirmLeave = () => (inTour()
@@ -143,7 +145,7 @@ function exitRoom() {
 function show() {
   $('lobby').hidden = !!room;
   $('room').hidden = $('leave').hidden = !room;
-  if (!room) { openChat(false); $('cup').close(); $('pause').hidden = true; }
+  if (!room) { stopToss(); openChat(false); $('cup').close(); $('pause').hidden = true; }
   if (!room) document.title = TITLE;
 }
 
@@ -313,7 +315,7 @@ function enterRoom(m) {
   }
   if (moved) {
     autoZoom();
-    if (inGame() && !m.moves.length) { startSound(); $('cup').close(); }
+    if (inGame() && !m.moves.length) { if (!m.toss) startSound(); $('cup').close(); }
   } else if (before) react(before);
   askBot();
 }
@@ -370,7 +372,7 @@ function drawBoard() {
   drawMap();
 }
 
-const myTurn = () => room?.status === 'playing' && !room.paused && room.turn === mySeat();
+const myTurn = () => room?.status === 'playing' && !room.toss && !room.paused && room.turn === mySeat();
 
 function drawRoom() {
   const seat = mySeat();
@@ -383,10 +385,10 @@ function drawRoom() {
   $('players').hidden = room.tour && status === 'waiting';
   $('players').replaceChildren(...[0, 1].map((i) => {
     const s = seats[i];
-    const turn = status === 'playing' && room.turn === i;
-    const note = !s ? 'Đang chờ người chơi' : !s.online ? 'Mất kết nối' : s.id === 'bot' ? `Mức ${LEVEL[bot]}` : s.id === me ? 'Bạn' : i ? 'Cầm O' : 'Cầm X';
+    const { toss } = room, turn = status === 'playing' && !toss && room.turn === i;
+    const note = !s ? 'Đang chờ người chơi' : !s.online ? 'Mất kết nối' : s.id === 'bot' ? `Mức ${LEVEL[bot]}` : s.id === me ? 'Bạn' : toss ? 'X hay O?' : i ? 'Cầm O' : 'Cầm X';
     const won = status === 'over' && result.winner === i;
-    const p = el('div', { className: `player ${'xo'[i]}${turn ? ' turn' : ''}${won ? ' won' : ''}` }, el('span', { className: 'tile' }, mark(i)), el('b', { textContent: s?.name ?? 'Ghế trống' }), el('small', { textContent: note }));
+    const p = el('div', { className: `player ${toss ? '' : 'xo'[i]}${turn ? ' turn' : ''}${won ? ' won' : ''}` }, el('span', { className: `tile${toss ? ' unknown' : ''}` }, toss ? '?' : mark(i)), el('b', { textContent: s?.name ?? 'Ghế trống' }), el('small', { textContent: note }));
     const num = el('span', { className: 'num', textContent: s?.score ?? '' });
     num.title = group ? 'Điểm' : 'Số ván thắng';
     p.append(num);
@@ -401,7 +403,8 @@ function drawRoom() {
   }
   else if (status === 'playing') {
     text = seat < 0 ? `${joined && !knockedOut() ? 'Bạn đang chờ lượt' : 'Bạn đang xem'}. ${nm(room.turn)} đang nghĩ` : room.turn === seat ? 'Tới lượt bạn' : bot ? 'Máy đang nghĩ…' : `Chờ ${nm(room.turn)} đánh`;
-    if (room.paused) text = 'Đang tạm dừng';
+    if (room.toss) text = mustThrow() ? 'Bạn ra gì nào?' : 'Đang oẳn tù tì';
+    else if (room.paused) text = 'Đang tạm dừng';
     else if (room.undo === seat && seat >= 0) text = 'Đã xin đi lại, chờ đối thủ trả lời';
   } else if (result.winner < 0) text = 'Hòa, kín bàn rồi!';
   else {
@@ -413,9 +416,9 @@ function drawRoom() {
   const count = el('span', { id: 'count' });
   count.setAttribute('aria-hidden', 'true');
   $('status').replaceChildren(el('span', { textContent: text }), count);
-  $('status').className = `status${myTurn() ? ' mine' : ''}${status === 'over' ? ' over' : ''}`;
+  $('status').className = `status${myTurn() || mustThrow() ? ' mine' : ''}${status === 'over' ? ' over' : ''}`;
   tick();
-  document.title = myTurn() ? `Tới lượt bạn | ${TITLE}` : TITLE;
+  document.title = myTurn() ? `Tới lượt bạn | ${TITLE}` : mustThrow() ? `Oẳn tù tì! | ${TITLE}` : TITLE;
 
   const full = seats.every(Boolean);
   const rematch = !group && status === 'over' && seat >= 0 && full;
@@ -425,12 +428,13 @@ function drawRoom() {
   $('sit').hidden = room.tour ? joined || room.phase !== 'open' : group ? joined : seat >= 0 || full;
   $('sit').textContent = room.tour ? 'Tham gia giải' : group ? 'Vào hàng chờ đánh' : 'Vào chơi';
   $('stand').hidden = !(group && joined && !(seat >= 0 && status === 'playing') && !(room.tour && room.phase === 'running'));
-  $('undo').hidden = $('resign').hidden = !(status === 'playing' && seat >= 0);
+  $('undo').hidden = $('resign').hidden = !(status === 'playing' && seat >= 0 && !room.toss);
   $('undo').disabled = room.moves.length <= seat || room.undo !== null || !!room.paused;
   $('pause').hidden = $('undo').hidden;
   $('pause').disabled = !!room.paused || room.pausesLeft[seat] === 0;
   $('pause').title = room.pausesLeft[seat] === 0 ? 'Bạn đã dùng hết lượt tạm dừng của ván này' : 'Tạm dừng';
   drawPause(seat);
+  drawToss();
   $('ask').hidden = !(seat >= 0 && room.undo === 1 - seat);
 
   $('wait').hidden = !(status === 'waiting' && (room.tour ? room.phase === 'open' : joined));
@@ -452,14 +456,14 @@ function drawRoom() {
   drawPodium(host);
   $('feel').hidden = status === 'waiting';
   drawResult(group, rematch);
-  if (status === 'playing' && coarse()) tip('pinch', 'Chụm hai ngón để phóng to, vuốt để dời bàn.');
+  if (status === 'playing' && !room.toss && coarse()) tip('pinch', 'Chụm hai ngón để phóng to, vuốt để dời bàn.');
 }
 
 // Che bàn khi tạm dừng để không ai ngồi tính thêm nước
 function drawPause(seat) {
   const { paused, seats, pausesLeft } = room, was = !$('paused').hidden;
   $('paused').hidden = !paused;
-  $('board').classList.toggle('covered', !!paused);
+  $('board').classList.toggle('covered', !!paused || !!room.toss);
   if (!paused) return;
   const mine = paused.by === seat, name = seats[paused.by]?.name;
   $('paused-note').replaceChildren(el('span', { textContent: mine ? 'Đồng hồ đang đứng yên.' : `${name} bấm dừng, chờ ${name} đánh tiếp.` }),
@@ -468,6 +472,130 @@ function drawPause(seat) {
   $('resume').hidden = !mine;
   tick();
   if (mine && !was) $('resume').focus({ preventScroll: true });
+}
+
+// ---------- oẳn tù tì ----------
+
+const mustThrow = () => room?.toss?.stage === 'pick' && mySeat() >= 0 && room.hand === null;
+const BEAT = 650, OPEN = BEAT * 3; // Ba nhịp hô rồi mới lật tay
+const CHANT = ['Oẳn tù tì', 'ra cái gì', 'ra cái này!'];
+const LOT = 2700, LOT_END = 4500; // Bốc thăm: lúc bắt đầu và lúc dừng, tính từ khi hô
+let tossKey = '', tossAt = 0, tossPhase = '', tossTimers = [], tossSecond = 0;
+const throws = HANDS.map(([icon, label], h) => {
+  const b = el('button', { type: 'button', className: 'throw', onclick: () => {
+    if (!mustThrow()) return;
+    room.hand = h; // Hiện ngay, khỏi chờ mạng
+    note(520, 0, .08);
+    drawRoom();
+    send({ t: 'hand', h });
+  } }, el('span', { textContent: icon }), el('b', { textContent: label }), el('small', { textContent: `thắng ${HANDS[(h + 2) % 3][1]}` }));
+  b.firstChild.setAttribute('aria-hidden', 'true');
+  return b;
+});
+$('throws').append(...throws);
+
+function phaseAt(ms) {
+  const { stage, winner, lot } = room.toss;
+  if (stage === 'pick') return 'pick';
+  if (ms < OPEN) return `beat${Math.floor(Math.max(0, ms) / BEAT)}`;
+  return lot ? (ms < LOT ? 'draw' : ms < LOT_END ? 'spin' : 'final') : winner < 0 ? 'draw' : 'final';
+}
+
+function drawToss() {
+  const { toss } = room;
+  $('toss').hidden = !toss;
+  if (!toss) { stopToss(); return; }
+  const key = [room.code, room.no, room.ver, toss.round, toss.stage].join();
+  if (key !== tossKey) {
+    stopToss();
+    tossKey = key;
+    tossAt = Date.now() - toss.age;
+    // Vào giữa chừng thì bỏ qua các mốc đã qua
+    const at = (ms, fn) => { if (ms >= toss.age) tossTimers.push(setTimeout(fn, ms - toss.age)); };
+    if (toss.stage === 'show') {
+      for (const ms of [0, BEAT, 2 * BEAT, OPEN, ...(toss.lot ? [LOT, LOT_END] : [])]) at(ms, () => { paintToss(ms); tossSound(); });
+      // Bốc thăm: đèn nhảy qua lại, chậm dần rồi dừng ở người được chọn
+      const N = 11;
+      if (toss.lot) for (let k = 0; k < N; k++) at(LOT + (LOT_END - LOT - 150) * (k / (N - 1)) ** 1.8, () => {
+        fighters.forEach((f, i) => f.classList.toggle('spot', i === (toss.winner + N - 1 - k) % 2));
+        note(600 + k * 25, 0, .05);
+      });
+    }
+  }
+  paintToss(Date.now() - tossAt);
+}
+function stopToss() {
+  tossTimers.forEach(clearTimeout);
+  tossTimers = [];
+  tossKey = tossPhase = '';
+  tossSecond = 0;
+}
+
+const fighters = [...document.querySelectorAll('.fighter')];
+function paintToss(ms) {
+  const { toss, seats, hand } = room, seat = mySeat(), phase = phaseAt(ms);
+  const open = ['draw', 'spin', 'final'].includes(phase), done = phase === 'final';
+  const who = (i) => (i === seat ? 'Bạn' : seats[i].name);
+  $('toss').dataset.phase = phase;
+  $('toss').classList.toggle('watch', seat < 0);
+  $('toss-sub').textContent = toss.round > 1 ? `Ra lại lần ${toss.round}` : 'Ai thắng được đi trước';
+  fighters.forEach((f, i) => {
+    f.querySelector('i').textContent = open ? HANDS[toss.hands[i]][0] : '✊';
+    f.querySelector('b').textContent = who(i);
+    f.querySelector('small').textContent = open ? HANDS[toss.hands[i]][1] + (toss.auto[i] ? ', máy ra giúp' : '')
+      : phase === 'pick' ? (toss.ready[i] || (i === seat && hand !== null) ? 'Đã chọn' : 'Đang chọn…') : '';
+    f.classList.toggle('ready', phase === 'pick' && (toss.ready[i] || (i === seat && hand !== null)));
+    f.classList.toggle('win', done && toss.winner === i);
+    f.classList.toggle('lose', done && toss.winner === 1 - i);
+    if (phase !== 'spin') f.classList.remove('spot');
+  });
+  throws.forEach((b, h) => {
+    b.classList.toggle('mine', hand === h);
+    b.setAttribute('aria-pressed', hand === h);
+    b.disabled = !mustThrow();
+  });
+  let say, extra = '';
+  if (phase === 'pick') say = seat < 0 ? 'Hai bên đang chọn' : hand === null ? 'Chọn đi nào!' : `Bạn ra ${HANDS[hand][1]}. Chờ ${seats[1 - seat].name}…`;
+  else if (!open) say = CHANT[phase.at(-1)];
+  else if (phase === 'spin') say = 'Bốc thăm…';
+  else if (phase === 'draw') { say = 'Hòa!'; extra = toss.lot ? 'Hòa ba lần rồi, bốc thăm thôi' : 'Ra lại nào'; }
+  else {
+    const [, w, verb] = HANDS[toss.hands[toss.winner]], l = HANDS[toss.hands[1 - toss.winner]][1];
+    say = `${who(toss.winner)} đi trước!`;
+    extra = toss.lot ? 'Bốc thăm trúng' : `${w} ${verb} ${l}`;
+  }
+  // Chữ mới thì thay cả thẻ để hiệu ứng bật lên chạy lại
+  if ($('toss-say').textContent !== extra + say) {
+    const p = el('p', { id: 'toss-say' }, el('small', { textContent: extra }), el('span', { textContent: say }));
+    $('toss-say').replaceWith(p);
+  }
+  if (phase !== tossPhase && ms < OPEN + 200 && (phase === 'draw' || phase === 'final') && !calm()) {
+    fighters[0].parentElement.animate([0, -9, 8, -6, 4, -2, 0].map((x) => ({ transform: `translate(${x}px, ${Math.abs(x) / 2}px)` })), { duration: 360 });
+    if (seat >= 0) navigator.vibrate?.(60);
+  }
+  tossPhase = phase;
+  tickToss();
+}
+
+function tossSound() {
+  const { toss } = room, seat = mySeat();
+  if (tossPhase.startsWith('beat')) {
+    const n = Number(tossPhase.at(-1));
+    note(110 + n * 25, 0, .22, 'sine');
+    note(220 + n * 50, 0, .06, 'square');
+  } else if (tossPhase === 'draw') [196, 185].forEach((f, i) => note(f, i * .12, .2));
+  else if (tossPhase === 'final') (seat >= 0 && toss.winner !== seat ? [330, 262] : [523, 659, 784]).forEach((f, i) => note(f, i * .09, .22));
+}
+
+function tickToss() {
+  const { toss } = room;
+  if (toss?.stage !== 'pick') return;
+  const left = Math.max(0, toss.total - (Date.now() - tossAt)), s = Math.ceil(left / 1000);
+  $('toss-left').textContent = s;
+  $('fuse').style.strokeDashoffset = 1 - left / toss.total;
+  $('toss').classList.toggle('hot', s <= 3);
+  if (s !== tossSecond && s <= 3 && s > 0 && mustThrow()) note(700 + (3 - s) * 120, 0, .07, 'square');
+  tossSecond = s;
 }
 
 // Danh sách bàn để khán giả và người đang chờ chuyển qua lại
@@ -508,6 +636,7 @@ function drawRanking(group) {
 
 function tick() {
   if (!room) return;
+  tickToss();
   if (nextAt && $('count')) $('count').textContent = `Ghép ván mới trong ${Math.max(0, Math.ceil((nextAt - Date.now()) / 1000))} giây`;
   if (nextAt && !$('result').hidden) $('result-note').textContent = $('count').textContent;
   if (pauseEnd && $('paused-left')) {
@@ -746,7 +875,7 @@ $('board').onkeydown = (e) => {
 
 let worker = null, botAsked = -1;
 function askBot() {
-  if (!room.bot || room.status !== 'playing' || room.paused || mySeat() < 0 || room.seats[room.turn]?.id !== 'bot' || botAsked === room.ver) return;
+  if (!room.bot || room.status !== 'playing' || room.toss || room.paused || mySeat() < 0 || room.seats[room.turn]?.id !== 'bot' || botAsked === room.ver) return;
   botAsked = room.ver;
   if (!worker) {
     worker = new Worker('/bot-worker.js', { type: 'module' });
@@ -990,7 +1119,8 @@ function react(before) {
     reveal(room.result?.line ? [...room.result.line].sort((a, b) => a - b)[2] : room.moves.at(-1));
     note(room.moves.length % 2 ? 420 : 330, 0, .09);
   }
-  if (before.status !== 'playing' && room.status === 'playing') startSound();
+  const live = (r) => r.status === 'playing' && !r.toss;
+  if (!live(before) && live(room)) startSound();
   if (before.status !== 'playing' || room.status !== 'over') return;
   const { winner, line } = room.result, seat = mySeat();
   if (line && !calm()) $('board').closest('.frame').animate(
