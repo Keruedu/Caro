@@ -1,4 +1,5 @@
 import { findWin } from '/shared/rules.js';
+import { POSES, face, hand as drawHand } from '/art.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -7,8 +8,8 @@ const el = (tag, props = {}, ...kids) => {
   return e;
 };
 const MODE = { king: 'thắng ở lại', round: 'vòng tròn', cup: 'loại trực tiếp' };
-const EMOTES = [['👍', 'Hay'], ['😂', 'Cười'], ['😮', 'Bất ngờ'], ['😭', 'Khóc'], ['🔥', 'Căng'], ['🤔', 'Suy nghĩ']];
-const HANDS = [['✌️', 'Kéo', 'cắt'], ['✊', 'Búa', 'đập'], ['🖐️', 'Bao', 'bọc']]; // Mỗi thứ thắng thứ đứng ngay trước nó
+const EMOTES = [['nice', 'Hay'], ['laugh', 'Cười'], ['wow', 'Bất ngờ'], ['cry', 'Khóc'], ['fire', 'Căng'], ['think', 'Suy nghĩ']];
+const HANDS = [['Kéo', 'cắt'], ['Búa', 'đập'], ['Bao', 'bọc']]; // Mỗi thứ thắng thứ đứng ngay trước nó
 const LEVEL = { easy: 'dễ', medium: 'vừa', hard: 'khó' };
 const TITLE = document.title;
 
@@ -481,15 +482,14 @@ const BEAT = 650, OPEN = BEAT * 3; // Ba nhịp hô rồi mới lật tay
 const CHANT = ['Oẳn tù tì', 'ra cái gì', 'ra cái này!'];
 const LOT = 2700, LOT_END = 4500; // Bốc thăm: lúc bắt đầu và lúc dừng, tính từ khi hô
 let tossKey = '', tossAt = 0, tossPhase = '', tossTimers = [], tossSecond = 0;
-const throws = HANDS.map(([icon, label], h) => {
+const throws = HANDS.map(([label], h) => {
   const b = el('button', { type: 'button', className: 'throw', onclick: () => {
     if (!mustThrow()) return;
     room.hand = h; // Hiện ngay, khỏi chờ mạng
     note(520, 0, .08);
     drawRoom();
     send({ t: 'hand', h });
-  } }, el('span', { textContent: icon }), el('b', { textContent: label }), el('small', { textContent: `thắng ${HANDS[(h + 2) % 3][1]}` }));
-  b.firstChild.setAttribute('aria-hidden', 'true');
+  } }, drawHand(POSES[h]), el('b', { textContent: label }), el('small', { textContent: `thắng ${HANDS[(h + 2) % 3][0]}` }));
   return b;
 });
 $('throws').append(...throws);
@@ -532,6 +532,7 @@ function stopToss() {
 }
 
 const fighters = [...document.querySelectorAll('.fighter')];
+fighters.forEach((f) => f.querySelector('i').append(drawHand('rock')));
 function paintToss(ms) {
   const { toss, seats, hand } = room, seat = mySeat(), phase = phaseAt(ms);
   const open = ['draw', 'spin', 'final'].includes(phase), done = phase === 'final';
@@ -540,9 +541,9 @@ function paintToss(ms) {
   $('toss').classList.toggle('watch', seat < 0);
   $('toss-sub').textContent = toss.round > 1 ? `Ra lại lần ${toss.round}` : 'Ai thắng được đi trước';
   fighters.forEach((f, i) => {
-    f.querySelector('i').textContent = open ? HANDS[toss.hands[i]][0] : '✊';
+    f.querySelector('.hand').dataset.pose = open ? POSES[toss.hands[i]] : 'rock';
     f.querySelector('b').textContent = who(i);
-    f.querySelector('small').textContent = open ? HANDS[toss.hands[i]][1] + (toss.auto[i] ? ', máy ra giúp' : '')
+    f.querySelector('small').textContent = open ? HANDS[toss.hands[i]][0] + (toss.auto[i] ? ', máy ra giúp' : '')
       : phase === 'pick' ? (toss.ready[i] || (i === seat && hand !== null) ? 'Đã chọn' : 'Đang chọn…') : '';
     f.classList.toggle('ready', phase === 'pick' && (toss.ready[i] || (i === seat && hand !== null)));
     f.classList.toggle('win', done && toss.winner === i);
@@ -555,12 +556,12 @@ function paintToss(ms) {
     b.disabled = !mustThrow();
   });
   let say, extra = '';
-  if (phase === 'pick') say = seat < 0 ? 'Hai bên đang chọn' : hand === null ? 'Chọn đi nào!' : `Bạn ra ${HANDS[hand][1]}. Chờ ${seats[1 - seat].name}…`;
+  if (phase === 'pick') say = seat < 0 ? 'Hai bên đang chọn' : hand === null ? 'Chọn đi nào!' : `Bạn ra ${HANDS[hand][0]}. Chờ ${seats[1 - seat].name}…`;
   else if (!open) say = CHANT[phase.at(-1)];
   else if (phase === 'spin') say = 'Bốc thăm…';
   else if (phase === 'draw') { say = 'Hòa!'; extra = toss.lot ? 'Hòa ba lần rồi, bốc thăm thôi' : 'Ra lại nào'; }
   else {
-    const [, w, verb] = HANDS[toss.hands[toss.winner]], l = HANDS[toss.hands[1 - toss.winner]][1];
+    const [w, verb] = HANDS[toss.hands[toss.winner]], l = HANDS[toss.hands[1 - toss.winner]][0];
     say = `${who(toss.winner)} đi trước!`;
     extra = toss.lot ? 'Bốc thăm trúng' : `${w} ${verb} ${l}`;
   }
@@ -1063,24 +1064,28 @@ function drawGuess(seat) {
 
 function openFeel(on) {
   $('feel').classList.toggle('open', on);
+  $('emotes').classList.toggle('live', on);
   $('emote-open').setAttribute('aria-expanded', on);
 }
 $('emote-open').onclick = () => openFeel(!$('feel').classList.contains('open'));
 addEventListener('pointerdown', (e) => { if (!$('feel').contains(e.target)) openFeel(false); });
-$('emotes').replaceChildren(...EMOTES.map(([icon, label], e) => {
-  const b = el('button', { type: 'button', textContent: icon, onclick: () => { send({ t: 'emote', e }); openFeel(false); } });
+$('emotes').replaceChildren(...EMOTES.map(([kind, label], e) => {
+  const b = el('button', { type: 'button', title: label, onclick: () => { send({ t: 'emote', e }); openFeel(false); } }, face(kind));
   b.setAttribute('aria-label', label);
+  // Đứng yên cho đỡ rối, rê chuột vào mới cử động
+  b.onpointerenter = b.onfocus = () => b.classList.add('live');
+  b.onpointerleave = b.onblur = () => b.classList.remove('live');
   return b;
 }));
 function float({ e, name: who, seat }) {
   if (!room || !EMOTES[e]) return;
   const at = (seat >= 0 ? $('players').children[seat] : $('board').closest('.frame')).getBoundingClientRect();
-  const f = el('div', { className: 'float' }, el('span', { textContent: EMOTES[e][0] }), el('small', { textContent: who }));
+  const f = el('div', { className: 'float live' }, face(EMOTES[e][0]), el('small', { textContent: who }));
   f.setAttribute('aria-hidden', 'true');
   f.style.left = `${at.left + at.width * (seat >= 0 ? .6 : .15 + Math.random() * .7)}px`;
-  f.style.top = `${seat >= 0 ? at.top + 8 : Math.min(at.bottom, innerHeight) - 70}px`;
+  f.style.top = `${seat >= 0 ? at.bottom - 16 : Math.min(at.bottom, innerHeight) - 70}px`;
   document.body.append(f);
-  setTimeout(() => f.remove(), 1900);
+  setTimeout(() => f.remove(), 2600);
 }
 $('begin').onclick = () => send({ t: 'begin' });
 $('again').onclick = () => send({ t: 'again' });

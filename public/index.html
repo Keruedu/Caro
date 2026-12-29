@@ -12,11 +12,18 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Be+Vietnam+Pro:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/art.css">
 </head>
 <body>
 <svg class="defs" width="0" height="0" aria-hidden="true"><defs>
   <linearGradient id="glaze-x" gradientUnits="userSpaceOnUse" x1="30" y1="15" x2="70" y2="85"><stop offset="0" stop-color="#ff7a5c"/><stop offset=".5" stop-color="#e5432d"/><stop offset="1" stop-color="#cf3522"/></linearGradient>
   <linearGradient id="glaze-o" gradientUnits="userSpaceOnUse" x1="30" y1="15" x2="70" y2="85"><stop offset="0" stop-color="#4f8ce0"/><stop offset=".5" stop-color="#1f5bb0"/><stop offset="1" stop-color="#194c96"/></linearGradient>
+  <linearGradient id="glove" gradientUnits="userSpaceOnUse" x1="80" y1="20" x2="96" y2="136"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f6fbf8"/><stop offset="1" stop-color="#c9ddd5"/></linearGradient>
+  <linearGradient id="sun" gradientUnits="userSpaceOnUse" x1="30" y1="8" x2="66" y2="90"><stop offset="0" stop-color="#ffe07a"/><stop offset=".55" stop-color="#ffcb45"/><stop offset="1" stop-color="#f0a92a"/></linearGradient>
+  <linearGradient id="peach" gradientUnits="userSpaceOnUse" x1="30" y1="8" x2="66" y2="90"><stop offset="0" stop-color="#ffc09a"/><stop offset=".55" stop-color="#ff9668"/><stop offset="1" stop-color="#ee7747"/></linearGradient>
+  <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="30" y1="8" x2="66" y2="90"><stop offset="0" stop-color="#b4dbff"/><stop offset=".55" stop-color="#7db9f7"/><stop offset="1" stop-color="#5599e2"/></linearGradient>
+  <linearGradient id="mint" gradientUnits="userSpaceOnUse" x1="30" y1="8" x2="66" y2="90"><stop offset="0" stop-color="#b5efe5"/><stop offset=".55" stop-color="#7fd6c9"/><stop offset="1" stop-color="#54b8aa"/></linearGradient>
+  <linearGradient id="ember" gradientUnits="userSpaceOnUse" x1="50" y1="5" x2="50" y2="97"><stop offset="0" stop-color="#ffb347"/><stop offset=".55" stop-color="#ff7a3c"/><stop offset="1" stop-color="#dd3a26"/></linearGradient>
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.3a8 8 0 0 1 0 11.4"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M12 12.5v6L7.5 14.5H4v-5h3M9.7 7.5 12 5.5v4.3M15.5 9a4.2 4.2 0 0 1 1.2 3.7M18 6.3a8 8 0 0 1 1.6 9M4 4l16 16"/></symbol>
   <symbol id="i-door" viewBox="0 0 24 24"><path d="M13 4H5v16h8M10 12h10.5M16.5 8l4 4-4 4"/></symbol>
@@ -25,6 +32,7 @@
   <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
   <symbol id="i-zoom" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.3 15.3 20.5 20.5M10.5 7.8v5.4M7.8 10.5h5.4"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.5 5v14M15.5 5v14"/></symbol>
+  <symbol id="i-smile" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8.2 14c1 1.6 2.3 2.4 3.8 2.4s2.8-.8 3.8-2.4M9 9.2v.9M15 9.2v.9"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 </defs></svg>
   <header class="top">
@@ -108,7 +116,7 @@
       </div>
       <div class="under">
       <div class="feel" id="feel" hidden>
-        <button class="btn small" id="emote-open" type="button" aria-label="Thả cảm xúc" title="Thả cảm xúc" aria-expanded="false" aria-controls="emotes">😊</button>
+        <button class="btn small" id="emote-open" type="button" aria-label="Thả cảm xúc" title="Thả cảm xúc" aria-expanded="false" aria-controls="emotes"><svg class="icon" aria-hidden="true"><use href="#i-smile"/></svg></button>
         <div class="emotes" id="emotes" role="group" aria-label="Thả cảm xúc"></div>
       </div>
       <div class="zoom" role="group" aria-label="Phóng to bàn cờ">
