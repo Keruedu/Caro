@@ -154,10 +154,10 @@ dialog .btn.solid { --face: var(--ground); --edge: #072c2d; color: var(--text); 
 }
 /* Mặt bàn như giấy ô ly: một màu nền dịu, vạch đậm mỗi năm ô để dễ dò */
 .cell { display: grid; place-items: center; background: var(--paper); }
-.cell:nth-child(5n):not(:last-child) { border-right-color: var(--rule-bold); }
+.row > .cell:nth-child(5n):not(:last-child) { border-right-color: var(--rule-bold); }
 .row:nth-child(5n):not(:last-child) .cell { border-bottom-color: var(--rule-bold); }
 
-.cell { appearance: none; border: solid var(--rule); border-width: 0 1px 1px 0; /* Viền luôn tròn pixel, khe hở thì có lúc mất vạch */ border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; aspect-ratio: 1; position: relative; }
+.cell { appearance: none; border: solid var(--rule); border-width: 0 1px 1px 0; /* Viền luôn tròn pixel, khe hở thì có lúc mất vạch */ border-radius: 0; padding: 0; margin: 0; min-width: 0; min-height: 0; position: relative; }
 .cell:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 .mark { width: 92%; height: 92%; fill: none; stroke: var(--c); stroke-width: 19; stroke-linecap: round; display: block; }
 .edge { stroke: var(--e); }

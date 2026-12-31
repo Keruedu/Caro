@@ -378,7 +378,8 @@ function enterRoom(m) {
 
 function buildBoard(size) {
   const b = $('board');
-  b.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  // Hàng cũng chia sẵn: để ô tự tính cao theo rộng thì các ô cùng hàng lệch nhau 1/64px, vạch bị so le
+  b.style.gridTemplate = `repeat(${size}, minmax(0, 1fr)) / repeat(${size}, minmax(0, 1fr))`;
   $('scroll').style.setProperty('--want', `${size * (CELL + 8)}px`);
   cells = [];
   drawn = [];
@@ -1255,7 +1256,7 @@ function demo() {
     const c = el('span', { className: 'cell' });
     return c;
   });
-  box.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+  box.style.gridTemplate = `repeat(${size}, minmax(0, 1fr)) / repeat(${size}, minmax(0, 1fr))`;
   box.replaceChildren(...tiles);
   let moves = [60, 48];
   const draw = (i, side, fall) => { tiles[i].replaceChildren(mark(side)); tiles[i].className = `cell ${'xo'[side]}`; if (fall) drop(tiles[i]); };
