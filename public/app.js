@@ -146,7 +146,7 @@ function exitRoom() {
 function show() {
   $('lobby').hidden = !!room;
   $('room').hidden = $('leave').hidden = !room;
-  if (!room) { stopToss(); openChat(false); $('cup').close(); $('pause').hidden = true; }
+  if (!room) { stopToss(); openChat(false); $('cup').close(); $('rank').close(); $('pause').hidden = true; }
   if (!room) document.title = TITLE;
 }
 
@@ -160,8 +160,8 @@ function drawLobby({ rooms, online }) {
     const info = [
       r.tour && r.phase === 'open' ? `đang gom người, ${r.players}/${r.cap}` : r.tour && r.phase === 'done' ? 'giải đã xong'
         : { waiting: 'đang chờ', playing: 'đang chơi', over: 'vừa xong ván' }[r.status],
-      r.bot && `máy ${LEVEL[r.bot]}`, r.mode !== 'duel' && `${MODE[r.mode]}, ${r.players} người chơi, ${r.games} bàn đang chạy`, `${r.size} × ${r.size}`, r.block2 ? 'chặn hai đầu' : 'luật tự do',
-      r.timer && `${r.timer} giây`, r.watchers && `${r.watchers} người xem`,
+      r.bot && `máy ${LEVEL[r.bot]}`, r.mode !== 'duel' && `${MODE[r.mode]}, ${r.players} người chơi, ${r.games} bàn đang chạy`, sizeText(r), r.block2 ? 'chặn hai đầu' : 'luật tự do',
+      r.timer && paceText(r), r.watchers && `${r.watchers} người xem`,
     ].filter(Boolean).join(', ');
     const li = el('li', {}, el('div', { className: 'vs' }, who(0), who(1), el('small', { textContent: info })));
     if (r.open) li.append(el('button', { className: 'btn small solid', textContent: 'Vào chơi', onclick: () => send({ t: 'join', code: r.code }) }));
@@ -185,12 +185,12 @@ $('name').onchange = () => {
 $('name').onkeydown = (e) => { if (e.key === 'Enter') $('name').blur(); };
 
 for (const b of document.querySelectorAll('[data-open]')) b.onclick = () => { const d = $(b.dataset.open); d.returnValue = ''; d.showModal(); };
-for (const d of [$('dlg-create'), $('dlg-bot')]) d.onclose = () => {
-  if (d.returnValue !== 'ok') return;
-  const f = new FormData(d.querySelector('form'));
+$('dlg-create').onclose = () => { if ($('dlg-create').returnValue === 'ok') send({ t: 'create', ...settings() }); };
+$('dlg-bot').onclose = () => {
+  if ($('dlg-bot').returnValue !== 'ok') return;
+  const f = new FormData($('dlg-bot').querySelector('form'));
   send({
-    t: 'create', mode: f.get('mode'), boards: Number(f.get('boards')), laps: Number(f.get('laps')), cap: Number(f.get('cap')), size: Number(f.get('size')), block2: f.get('rule') === 'block2', timer: Number(f.get('timer')),
-    private: f.has('private'), bot: f.get('bot'), side: f.get('side'),
+    t: 'create', endless: f.get('area') === 'endless', size: Number(f.get('size')), block2: f.get('rule') === 'block2', private: f.has('private'), bot: f.get('bot'), side: f.get('side'),
   });
 };
 
@@ -198,34 +198,87 @@ for (const s of document.querySelectorAll('input[name=size]')) {
   s.oninput = () => { s.previousElementSibling.value = `${s.value} × ${s.value}`; };
   s.oninput(); // Trình duyệt có thể nhớ giá trị cũ khi tải lại
 }
+for (const set of document.querySelectorAll('.area')) {
+  const draw = () => {
+    const endless = set.querySelector('[value=endless]').checked;
+    set.querySelector('.size').hidden = endless;
+    set.querySelector('.note').hidden = !endless;
+  };
+  set.addEventListener('input', draw);
+  draw();
+}
+const sizeText = (r) => (r.endless ? 'bàn vô hạn' : `${r.size} × ${r.size}`);
 const MODE_NOTE = {
   duel: 'Hai người đánh với nhau, ai vào sau thì xem.',
   king: 'Nhiều người một phòng. Thắng thì đánh tiếp, thua xuống cuối hàng, luôn có ít nhất một người chờ. Có bảng xếp hạng.',
   round: 'Ai cũng gặp ai. Đủ lượt thì dừng và trao hạng nhất, nhì, ba, hoặc để xoay mãi.',
   cup: 'Bốc thăm chia nhánh, thua là bị loại, có bán kết, tranh hạng ba và chung kết.',
 };
-const modeNote = () => {
-  const mode = document.querySelector('[name=mode]:checked').value;
+// Các mốc hay dùng khi bấm − và +, còn gõ thẳng thì số nào trong khoảng cũng được
+const STOPS = { move: [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600], total: [1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120] };
+const PACE_NOTE = {
+  move: 'Mỗi nước tính lại từ đầu, hết giờ là thua.',
+  total: 'Mỗi người có chừng đó phút cho cả ván. Tới lượt ai thì giờ người đó chạy, dùng hết là thua.',
+  none: 'Muốn nghĩ bao lâu cũng được.',
+};
+const num = (name) => {
+  const i = createForm.elements[name];
+  return Math.min(Number(i.max), Math.max(Number(i.min), Math.round(Number(i.value)) || Number(i.min)));
+};
+const amount = (s, total) => (total || (s >= 120 && s % 60 === 0) ? `${s / 60} phút` : `${s} giây`);
+const createForm = $('dlg-create').querySelector('form');
+
+// Đọc cả hộp thoại thành cấu hình phòng gửi lên server
+function settings() {
+  const f = new FormData(createForm), mode = f.get('mode'), laps = Number(f.get('laps')), pace = f.get('pace'), split = f.get('split');
+  return {
+    mode, laps, cap: Number(f.get('cap')), endless: f.get('area') === 'endless', size: Number(f.get('size')), block2: f.get('rule') === 'block2', private: f.has('private'),
+    boards: split === 'boards' ? num('boards') : 10, bench: split === 'bench' && mode !== 'duel' ? num('bench') : 0,
+    total: pace === 'total', timer: pace === 'move' ? num('move') : pace === 'total' ? num('total') * 60 : 0,
+  };
+}
+
+function drawSettings() {
+  const f = new FormData(createForm), pace = f.get('pace'), split = f.get('split'), mode = f.get('mode'), laps = Number(f.get('laps'));
+  const tour = mode === 'cup' || (mode === 'round' && laps > 0), n = Number(f.get('cap'));
   $('mode-note').textContent = MODE_NOTE[mode];
   $('boards-set').hidden = mode === 'duel';
   $('laps-set').hidden = mode !== 'round';
-  const laps = Number(document.querySelector('[name=laps]:checked').value);
-  $('cap-set').hidden = !(mode === 'cup' || (mode === 'round' && laps));
-  const n = Number(document.querySelector('[name=cap]').value);
-  const games = mode === 'cup' ? n - 1 + (n > 3 ? 1 : 0) : (n * (n - 1) / 2) * laps;
-  $('cap-set').querySelector('output').value = `${n} người, ${games} ván`;
-};
-for (const i of document.querySelectorAll('[name=laps]')) i.onchange = modeNote;
-document.querySelector('[name=cap]').oninput = modeNote;
-// Tóm tắt phần Tùy chỉnh khi đang gập lại
-const moreNote = () => {
-  const f = new FormData($('dlg-create').querySelector('form'));
-  $('more-note').textContent = `${f.get('size')} × ${f.get('size')}, ${f.get('rule') === 'block2' ? 'chặn hai đầu' : 'tự do'}, ${Number(f.get('timer')) ? `${f.get('timer')} giây` : 'không giới hạn giờ'}${f.get('mode') === 'duel' ? '' : f.get('boards') === '10' ? ', nhiều bàn' : `, ${f.get('boards')} bàn cùng lúc`}${f.has('private') ? ', phòng riêng' : ''}`;
-};
-$('dlg-create').querySelector('form').addEventListener('input', moreNote);
-moreNote();
-for (const i of document.querySelectorAll('[name=mode]')) i.onchange = modeNote;
-modeNote();
+  $('cap-set').hidden = !tour;
+  // Giải biết trước số người: phải còn đủ hai người đánh
+  const { bench } = createForm.elements;
+  bench.max = tour ? n - 2 : 18;
+  if (Number(bench.value) > Number(bench.max)) bench.value = bench.max;
+  const s = settings();
+  $('cap-set').querySelector('output').value = `${n} người, ${mode === 'cup' ? n - 1 + (n > 3 ? 1 : 0) : (n * (n - 1) / 2) * laps} ván`;
+  $('step-boards').hidden = split !== 'boards';
+  $('step-bench').hidden = split !== 'bench';
+  $('step-move').hidden = pace !== 'move';
+  $('step-total').hidden = pace !== 'total';
+  $('pace-note').textContent = PACE_NOTE[pace];
+  // Ví dụ bằng số thật, cùng cách tính với schedule() trên server
+  const people = tour ? n : 8, spare = Math.max(s.bench, mode === 'king' ? 1 : 0);
+  const tables = Math.min(s.boards, Math.max(1, (people - spare) >> 1)), rest = people - 2 * tables;
+  $('split-note').textContent = `${tour ? '' : 'Ví dụ '}${people} người: ${tables} bàn đánh cùng lúc, ${rest ? `${rest} người ngồi chờ` : 'không ai phải chờ'}${s.bench && rest > s.bench ? ' vì lẻ người' : ''}.`;
+  // Tóm tắt phần Tùy chỉnh khi đang gập lại
+  $('more-note').textContent = [sizeText(s), s.block2 ? 'chặn hai đầu' : 'tự do', paceText(s), mode !== 'duel' && splitText(s), s.private && 'phòng riêng'].filter(Boolean).join(', ');
+}
+const paceText = (r) => (!r.timer ? 'không giới hạn giờ' : `${amount(r.timer, r.total)} mỗi ${r.total ? 'người' : 'nước'}`);
+const splitText = (r) => (r.bench ? `chừa ${r.bench} người chờ` : r.boards >= 10 ? 'nhiều bàn nhất có thể' : `tối đa ${r.boards} bàn cùng lúc`);
+
+for (const box of createForm.querySelectorAll('.step')) {
+  const input = box.querySelector('input'), fix = () => { input.value = num(input.name); drawSettings(); };
+  input.onchange = fix;
+  // Enter trong ô số chỉ chốt số, không đóng hộp thoại
+  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); fix(); } };
+  for (const b of box.querySelectorAll('button')) b.onclick = () => {
+    const v = num(input.name), by = Number(b.dataset.by), stops = STOPS[input.name];
+    input.value = !stops ? v + by : (by > 0 ? stops.find((x) => x > v) : stops.findLast((x) => x < v)) ?? v;
+    fix();
+  };
+}
+createForm.addEventListener('input', drawSettings);
+drawSettings();
 
 function confirmBox(title, text, ok) {
   const d = $('dlg-confirm');
@@ -305,6 +358,8 @@ function enterRoom(m) {
     if (fromHash().code !== m.code) setHash(m.code);
     window.scrollTo(0, 0);
   }
+  const resized = before && (before.size !== m.size || String(before.origin) !== String(m.origin));
+  if (resized) resizeBoard(before);
   // Sang bàn khác trong phòng xoay vòng: xem lại từ đầu, không phát tiếng đánh của bàn đó
   const moved = before && before.no !== m.no;
   if (moved) unpick();
@@ -316,7 +371,7 @@ function enterRoom(m) {
   }
   if (moved) {
     autoZoom();
-    if (inGame() && !m.moves.length) { if (!m.toss) startSound(); $('cup').close(); }
+    if (inGame() && !m.moves.length) { if (!m.toss) startSound(); $('cup').close(); $('rank').close(); }
   } else if (before) react(before);
   askBot();
 }
@@ -342,6 +397,34 @@ function buildBoard(size) {
     return row;
   }));
   cells.forEach((_, i) => label(i, null));
+}
+
+// Bàn vô hạn vừa nới (hoặc về lại cỡ đầu ở ván mới): dàn lưới mới mà chỗ đang xem không xê dịch
+function resizeBoard(before) {
+  const { size, moves, origin } = room, old = before.size, width = box.clientWidth;
+  const grown = before.no === room.no && moves.length > before.moves.length;
+  const cell = width * zoom / old, left = box.scrollLeft, top = box.scrollTop, whole = zoom === 1;
+  const [dx, dy] = origin.map((v, k) => v - before.origin[k]);
+  const typing = $('board').contains(document.activeElement), x = focusAt % old + dx, y = Math.floor(focusAt / old) + dy;
+  buildBoard(size);
+  if (!grown) { autoZoom(); return; }
+  // Đặt sẵn các quân cũ, để chỉ quân mới có hiệu ứng rơi
+  drawn = moves.slice(0, before.moves.length);
+  drawn.forEach((i, k) => { cells[i].replaceChildren(mark(k & 1)); cells[i].className = `cell ${'xo'[k & 1]}`; label(i, k & 1); });
+  if (x >= 0 && y >= 0 && x < size && y < size) {
+    cells[focusAt].tabIndex = -1;
+    focusAt = y * size + x;
+    cells[focusAt].tabIndex = 0;
+    if (typing) cells[focusAt].focus({ preventScroll: true });
+  }
+  if (!whole) {
+    setZoom(cell * size / width);
+    box.scrollTo(left + dx * cell, top + dy * cell);
+  } else {
+    setZoom(1);
+    // Đang nhìn trọn bàn mà ô đã quá nhỏ thì chuyển sang xem một phần
+    if (!coarse() && width / size < 24) { setZoom(32 / (width / size)); reveal(moves.at(-1), true); }
+  }
 }
 
 function label(i, side) {
@@ -387,9 +470,9 @@ function drawRoom() {
   $('players').replaceChildren(...[0, 1].map((i) => {
     const s = seats[i];
     const { toss } = room, turn = status === 'playing' && !toss && room.turn === i;
-    const note = !s ? 'Đang chờ người chơi' : !s.online ? 'Mất kết nối' : s.id === 'bot' ? `Mức ${LEVEL[bot]}` : s.id === me ? 'Bạn' : toss ? 'X hay O?' : i ? 'Cầm O' : 'Cầm X';
+    const note = !s ? 'Đang chờ người chơi' : !s.online ? 'Mất kết nối' : s.id === 'bot' ? `Mức ${LEVEL[bot]}` : s.id === me && !(room.bank && status === 'playing' && !toss) ? 'Bạn' : toss ? 'X hay O?' : room.bank && status === 'playing' ? `Còn ${timeText(room.bank[i])}` : i ? 'Cầm O' : 'Cầm X';
     const won = status === 'over' && result.winner === i;
-    const p = el('div', { className: `player ${toss ? '' : 'xo'[i]}${turn ? ' turn' : ''}${won ? ' won' : ''}` }, el('span', { className: `tile${toss ? ' unknown' : ''}` }, toss ? '?' : mark(i)), el('b', { textContent: s?.name ?? 'Ghế trống' }), el('small', { textContent: note }));
+    const p = el('div', { className: `player ${toss ? '' : 'xo'[i]}${turn ? ' turn' : ''}${won ? ' won' : ''}` }, el('span', { className: `tile${toss ? ' unknown' : ''}` }, toss ? '?' : mark(i)), el('b', { textContent: s?.name ?? 'Ghế trống' }), el('small', { textContent: note, className: room.bank && status === 'playing' && !toss ? 'time' : '' }));
     const num = el('span', { className: 'num', textContent: s?.score ?? '' });
     num.title = group ? 'Điểm' : 'Số ván thắng';
     p.append(num);
@@ -447,9 +530,9 @@ function drawRoom() {
     el('b', { textContent: p.name }), p.id === room.host ? ' chủ phòng' : p.id === me ? ' bạn' : p.online ? '' : ' mất kết nối')));
   $('begin').hidden = !(room.tour && host && room.phase === 'open' && room.joined >= 2);
   $('room-code').textContent = $('wait-code').textContent = room.code;
-  $('room-rule').textContent = [group && `${room.tour ? 'Giải' : 'Xoay vòng kiểu'} ${MODE[room.mode]}${room.laps ? ` ${room.laps} lượt` : ''}, ${room.boards >= 10 ? 'nhiều bàn nhất có thể' : `tối đa ${room.boards} bàn cùng lúc`}`, `${room.size} × ${room.size}`, room.block2 ? 'luật chặn hai đầu' : 'luật tự do', room.timer ? `${room.timer} giây mỗi nước` : 'không giới hạn giờ', room.private && 'phòng riêng'].filter(Boolean).join(', ');
+  $('room-rule').textContent = [group && `${room.tour ? 'Giải' : 'Xoay vòng kiểu'} ${MODE[room.mode]}${room.laps ? ` ${room.laps} lượt` : ''}, ${splitText(room)}`, sizeText(room), room.block2 ? 'luật chặn hai đầu' : 'luật tự do', paceText(room), room.private && 'phòng riêng'].filter(Boolean).join(', ');
   $('copy-play').hidden = (full && !group) || !$('wait').hidden || (room.tour && room.phase !== 'open');
-  $('watchers').textContent = room.watchers.length ? `Khán giả (${room.watchers.length}): ${room.watchers.map((w) => w.name + (w.id === me ? ' (bạn)' : '')).join(', ')}` : 'Chưa có khán giả';
+  $('watchers').title = $('watchers').textContent = room.watchers.length ? `Khán giả (${room.watchers.length}): ${room.watchers.map((w) => w.name + (w.id === me ? ' (bạn)' : '')).join(', ')}` : 'Chưa có khán giả';
   drawGames(group);
   drawRanking(group);
   drawGuess(seat);
@@ -618,21 +701,29 @@ function drawGames(group) {
 
 function drawRanking(group) {
   $('ranking').hidden = !group || room.mode === 'cup' || (room.tour && room.phase === 'open');
-  if ($('ranking').hidden) return;
+  if ($('ranking').hidden) { $('rank').close(); return; }
   const playing = new Map(room.games.filter((g) => g.status === 'playing').flatMap((g) => g.ids.map((id) => [id, g.no])));
-  $('rows').replaceChildren(...room.table.map((p) => {
-    const note = playing.has(p.id) ? (room.games.length > 1 ? `đang đánh ở bàn ${playing.get(p.id)}` : 'đang đánh') : p.gone ? 'đã nghỉ' : p.online ? '' : 'mất kết nối';
-    const who = el('td', {}, el('b', { textContent: p.name + (p.id === me ? ' (bạn)' : '') }));
-    if (note) who.append(el('small', { textContent: note }));
+  const rows = (full) => room.table.map((p) => {
+    const note = playing.has(p.id) ? (room.games.length > 1 ? `bàn ${playing.get(p.id)}` : 'đang đánh') : p.gone ? 'đã nghỉ' : p.online ? '' : 'mất kết nối';
+    const line = el('div', {}, el('b', { textContent: p.id === me ? `${p.name} (bạn)` : p.name, title: p.name })), who = el('td', {}, line);
+    if (note) line.append(el('small', { textContent: note }));
     return el('tr', { className: `${p.id === me ? 'me-row' : ''}${p.gone ? ' gone' : ''}` },
       el('td', { textContent: p.rank, className: p.rank === 1 && p.pts ? `first${room.phase === 'done' ? ' crown' : ''}` : '' }), who,
-      el('td', { textContent: `${p.win}-${p.draw}-${p.loss}` }), el('td', { textContent: p.pts }));
-  }));
+      ...(full ? [p.win, p.draw, p.loss] : [`${p.win}-${p.draw}-${p.loss}`]).map((v) => el('td', { textContent: v })), el('td', { textContent: p.pts }));
+  });
+  $('rows').replaceChildren(...rows(false));
+  $('rank-rows').replaceChildren(...rows(true));
   const { progress } = room;
-  $('up-next').textContent = room.tour && room.phase === 'done' ? `Đã đánh xong ${progress.total} ván.`
+  $('rank-note').textContent = $('up-next').textContent = room.tour && room.phase === 'done' ? `Đã đánh xong ${progress.total} ván.`
     : room.tour ? `Đã xong ${progress.done}/${progress.total} ván.${room.waiting.length ? ` Đang chờ: ${room.waiting.join(', ')}` : ''}`
     : room.status === 'waiting' ? 'Cần ít nhất hai người để bắt đầu.'
     : room.waiting.length ? `Đang chờ: ${room.waiting.join(', ')}` : 'Không ai phải chờ.';
+}
+
+// Tới 60 giây thì đếm giây, dài hơn thì phút:giây
+function timeText(ms) {
+  const s = Math.ceil(ms / 1000);
+  return s <= 60 ? `${s} giây` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
 function tick() {
@@ -648,8 +739,8 @@ function tick() {
   if (!bar || deadline === null) return;
   const left = room.paused ? room.left : Math.max(0, deadline - Date.now());
   bar.style.width = `${(left / room.timer / 10)}%`;
-  bar.classList.toggle('low', left < 10_000);
-  bar.parentElement.querySelector('small').textContent = `Còn ${Math.ceil(left / 1000)} giây`;
+  bar.classList.toggle('low', left < Math.min(room.total ? 30 : 10, room.timer / 3) * 1000);
+  bar.parentElement.querySelector('small').textContent = `Còn ${timeText(left)}`;
 }
 setInterval(tick, 250);
 
@@ -1008,6 +1099,9 @@ function drawCup() {
   if (cup.third) $('third').replaceChildren(el('h3', { textContent: 'Tranh hạng ba' }), card(cup.third));
 }
 $('see-cup').onclick = $('podium-cup').onclick = () => $('cup').showModal();
+$('see-rank').onclick = () => $('rank').showModal();
+$('rank-close').onclick = () => $('rank').close();
+$('rank').onclick = (e) => { if (e.target === $('rank')) $('rank').close(); };
 $('cup-close').onclick = () => $('cup').close();
 $('cup').onclick = (e) => { if (e.target === $('cup')) $('cup').close(); };
 

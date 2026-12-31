@@ -722,3 +722,117 @@ test('vòng tròn hai lượt: lượt về đổi bên, ngang nhau mới oẳn 
   assert.equal(seen.size, 6);
   assert.ok(tosses >= 1 && tosses <= 3, `oẳn tù tì ${tosses} lần`);
 });
+
+test('chừa người ngồi chờ: 8 người chừa 2 thì đánh 3 bàn, ai chờ lâu thì vào trước', async (t) => {
+  for (const mode of ['round', 'king']) {
+    const { client } = await setup(t, { gapMs: 30 });
+    const all = await group(client, mode, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 10, { bench: 2 });
+    const a = all[0];
+    // Bàn mở dần lúc mọi người lần lượt vào, đủ 8 người thì đúng 3 bàn
+    await a.until(() => a.room.games.length === 3);
+    assert.equal(a.room.bench, 2);
+    assert.equal(a.room.waiting.length, 2);
+    const waited = a.room.waiting;
+    const no = a.room.no;
+    all.find((c) => c.id === a.room.seats[0].id).send({ t: 'resign' });
+    await a.until(() => a.room.games.some((g) => g.status === 'playing' && g.names.includes(waited[0])));
+    assert.ok(a.room.games.length <= 3 && a.room.waiting.length >= 2, `${mode} ${no}`);
+  }
+});
+
+test('chừa người ngồi chờ: lẻ thì thêm một người chờ, thiếu người vẫn có một bàn; giải loại trực tiếp cũng theo', async (t) => {
+  const { client } = await setup(t, { gapMs: 30 });
+  const seven = await group(client, 'round', ['A', 'B', 'C', 'D', 'E', 'F', 'G'], 10, { bench: 2 });
+  await seven[0].until(() => seven[0].room.games.length === 2);
+  assert.equal(seven[0].room.waiting.length, 3);
+  const few = await group(client, 'round', ['A', 'B', 'C'], 10, { bench: 5 });
+  assert.equal(few[0].room.games.length, 1);
+  const cup = await group(client, 'cup', ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], 10, { bench: 2, cap: 8 });
+  assert.equal(cup[0].room.games.length, 3);
+  assert.equal(cup[0].room.waiting.length, 2);
+});
+
+test('giờ tùy chỉnh: nhận trong khoảng cho phép, ngoài khoảng thì không giới hạn', async (t) => {
+  const { client } = await setup(t);
+  const a = await client('A');
+  for (const [create, timer, total] of [
+    [{ timer: 45 }, 45, false], [{ timer: 4 }, 0, false], [{ timer: 601 }, 0, false], [{ timer: '60' }, 0, false],
+    [{ timer: 600, total: true }, 600, true], [{ timer: 59, total: true }, 0, true], [{ timer: 7201, total: true }, 0, true],
+    [{ timer: 600, total: true, bot: 'easy', side: 'X' }, 0, false],
+  ]) {
+    const old = a.room?.code;
+    a.send({ t: 'create', ...create });
+    await a.until(() => a.room && a.room.code !== old);
+    assert.deepEqual([a.room.timer, a.room.total], [timer, total], JSON.stringify(create));
+  }
+});
+
+test('tổng thời gian: chỉ trừ giờ người đang nghĩ, dừng và đi lại không cộng thêm, hết quỹ thì thua', async (t) => {
+  const { client } = await setup(t, { timeUnit: 10 }); // 60 "giây" = 600 ms
+  const [a, b] = await pair(client, { timer: 60, total: true });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  assert.equal(a.room.bank[1], 600);
+  await wait(150);
+  a.send({ t: 'move', i: 0 });
+  await a.until(() => a.room.moves.length === 1);
+  const [x1, o1] = a.room.bank;
+  assert.ok(x1 <= 450 && x1 > 250, `X còn ${x1}`);
+  assert.ok(o1 > 540, `O còn ${o1}`);
+  // Tạm dừng: đồng hồ đứng
+  b.send({ t: 'pause' });
+  await b.until(() => b.room.paused);
+  const held = b.room.bank[1];
+  await wait(150);
+  b.send({ t: 'resume' });
+  await b.until(() => !b.room.paused);
+  assert.ok(Math.abs(b.room.bank[1] - held) < 40);
+  b.send({ t: 'move', i: 20 });
+  await a.until(() => a.room.moves.length === 2);
+  assert.ok(Math.abs(a.room.bank[0] - x1) < 40, 'X không mất giờ lúc O nghĩ');
+  // Đi lại: giờ đã dùng không được trả lại
+  await wait(80);
+  b.send({ t: 'undo' });
+  await a.until(() => a.room.undo === 1);
+  a.send({ t: 'undoReply', ok: true });
+  await a.until(() => a.room.moves.length === 1);
+  assert.ok(a.room.bank[0] <= x1 - 70);
+  b.send({ t: 'move', i: 21 });
+  // X hết quỹ sớm hơn một lượt đầy đủ
+  await a.until(() => a.room.status === 'over');
+  assert.deepEqual([a.room.result.winner, a.room.result.reason], [1, 'timeout']);
+  assert.equal(a.room.bank[0], 0);
+  // Ván mới thì đầy lại
+  a.send({ t: 'rematch' });
+  b.send({ t: 'rematch' });
+  await a.until(() => a.room.status === 'playing');
+  assert.equal(a.room.bank[1], 600);
+});
+
+test('bàn vô hạn: đánh sát mép thì nới, quân giữ nguyên thế, thắng ngang qua chỗ nới, ván sau về cỡ đầu', async (t) => {
+  const { client } = await setup(t);
+  const [a, b] = await pair(client, { endless: true });
+  assert.deepEqual([a.room.endless, a.room.size, a.room.origin], [true, 20, [0, 0]]);
+  const at = (x, y) => (y + a.room.origin[1]) * a.room.size + x + a.room.origin[0]; // Tọa độ tính theo bàn ban đầu
+  const go = async (c, x, y) => {
+    const n = a.room.moves.length + 1;
+    c.send({ t: 'move', i: at(x, y) });
+    await Promise.all([a, b].map((p) => p.until(() => p.room.moves.length === n)));
+    assert.equal(a.room.moves.at(-1), at(x, y));
+  };
+  await go(a, 10, 10);
+  assert.equal(a.room.size, 20); // còn xa mép
+  await go(b, 0, 0);
+  assert.equal(a.room.size, 25);
+  assert.deepEqual(a.room.origin, [5, 5]);
+  // X đi một hàng vượt ra ngoài mép phải của bàn ban đầu
+  for (let k = 0; k < 5; k++) {
+    await go(a, 18 + k, 10);
+    if (k < 4) await go(b, 0, 2 * k + 2);
+  }
+  assert.equal(a.room.status, 'over');
+  assert.deepEqual(a.room.result.line.map((i) => i % a.room.size - a.room.origin[0]), [18, 19, 20, 21, 22]);
+  a.send({ t: 'rematch' });
+  b.send({ t: 'rematch' });
+  await a.until(() => a.room.status === 'playing');
+  assert.deepEqual([a.room.size, a.room.origin], [20, [0, 0]]);
+});

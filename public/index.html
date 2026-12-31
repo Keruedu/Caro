@@ -148,24 +148,25 @@
         <p id="fans"></p>
       </section>
       <section class="ranking" id="ranking" aria-labelledby="rank-h" hidden>
-        <h2 id="rank-h">Bảng xếp hạng</h2>
+        <div class="rank-head"><h2 id="rank-h">Bảng xếp hạng</h2><button class="btn small quiet" id="see-rank" type="button">Xem đầy đủ</button></div>
         <p id="up-next"></p>
-        <table>
+        <div class="rows" tabindex="0" role="group" aria-label="Danh sách người chơi"><table>
           <thead><tr><th scope="col">Hạng</th><th scope="col">Tên</th><th scope="col"><abbr title="Thắng, hòa, thua">T-H-B</abbr></th><th scope="col">Điểm</th></tr></thead>
           <tbody id="rows"></tbody>
-        </table>
+        </table></div>
       </section>
-      <div class="invite">
-        <p>Mã phòng <strong id="room-code"></strong> <span id="room-rule"></span></p>
-        <button class="btn small" id="copy-play">Chép link mời chơi</button>
-        <button class="btn small quiet" id="copy-watch">Chép link xem</button>
-      </div>
-      <p class="watchers" id="watchers"></p>
       <section class="chat" id="chat-box" aria-label="Trò chuyện">
         <div class="chat-head"><h2>Trò chuyện</h2><button class="icon-btn" id="chat-close" type="button" aria-label="Đóng trò chuyện"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
         <ol id="chat" tabindex="0" aria-live="polite" aria-label="Tin nhắn"></ol>
         <form id="say"><input id="text" maxlength="200" placeholder="Nhắn gì đó…" aria-label="Tin nhắn" autocomplete="off"><button class="btn small" aria-label="Gửi" title="Gửi"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button></form>
       </section>
+      <details class="invite">
+        <summary>Mã phòng <strong id="room-code"></strong><span>Luật, link mời</span></summary>
+        <p id="room-rule"></p>
+        <button class="btn small" id="copy-play">Chép link mời chơi</button>
+        <button class="btn small quiet" id="copy-watch">Chép link xem</button>
+      </details>
+      <p class="watchers" id="watchers"></p>
     </aside>
     <button class="chat-open" id="chat-open" type="button" aria-label="Trò chuyện"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg><span id="unread" hidden></span></button>
   </main>
@@ -174,6 +175,15 @@
     <div class="cup-head"><h2 id="cup-h">Nhánh đấu</h2><button class="icon-btn" id="cup-close" type="button" aria-label="Đóng nhánh đấu"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div class="rounds" id="rounds" tabindex="0" role="group" aria-label="Các vòng đấu"></div>
     <div id="third" class="third"></div>
+  </dialog>
+
+  <dialog id="rank" class="cup full-rank" aria-labelledby="rank-full-h">
+    <div class="cup-head"><h2 id="rank-full-h">Bảng xếp hạng</h2><button class="icon-btn" id="rank-close" type="button" aria-label="Đóng bảng xếp hạng"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <p id="rank-note"></p>
+    <div class="ranking"><table>
+      <thead><tr><th scope="col">Hạng</th><th scope="col">Tên</th><th scope="col">Thắng</th><th scope="col">Hòa</th><th scope="col">Thua</th><th scope="col">Điểm</th></tr></thead>
+      <tbody id="rank-rows"></tbody>
+    </table></div>
   </dialog>
 
   <dialog id="dlg-create">
@@ -191,20 +201,29 @@
         <label><input type="radio" name="laps" value="0"><span>Xoay mãi</span></label></fieldset>
       <label class="size" id="cap-set" hidden>Số người tham gia <output></output><input type="range" name="cap" min="3" max="20" value="4"></label>
       <details class="more"><summary>Tùy chỉnh <span id="more-note"></span></summary>
-      <fieldset id="boards-set" hidden><legend>Số bàn đánh cùng lúc</legend>
-        <label><input type="radio" name="boards" value="1"><span>1</span></label>
-        <label><input type="radio" name="boards" value="2"><span>2</span></label>
-        <label><input type="radio" name="boards" value="3"><span>3</span></label>
-        <label><input type="radio" name="boards" value="10" checked><span>Nhiều nhất</span></label></fieldset>
-      <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label>
+      <fieldset id="boards-set" hidden><legend>Chia bàn</legend>
+        <label><input type="radio" name="split" value="max" checked><span>Nhiều nhất</span></label>
+        <label><input type="radio" name="split" value="boards"><span>Số bàn</span></label>
+        <label><input type="radio" name="split" value="bench"><span>Số người chờ</span></label>
+        <div class="step" id="step-boards" hidden><button type="button" data-by="-1" aria-label="Giảm số bàn">−</button><input type="number" inputmode="numeric" name="boards" min="1" max="10" value="2" aria-label="Số bàn"><button type="button" data-by="1" aria-label="Tăng số bàn">+</button><b>bàn</b></div>
+        <div class="step" id="step-bench" hidden><button type="button" data-by="-1" aria-label="Giảm số người chờ">−</button><input type="number" inputmode="numeric" name="bench" min="1" max="18" value="2" aria-label="Số người chờ"><button type="button" data-by="1" aria-label="Tăng số người chờ">+</button><b>người chờ</b></div>
+        <p class="note" id="split-note" role="status"></p></fieldset>
+      <fieldset class="area"><legend>Bàn cờ</legend>
+        <label><input type="radio" name="area" value="endless" checked><span>Vô hạn</span></label>
+        <label><input type="radio" name="area" value="fixed"><span>Chọn cỡ</span></label>
+        <p class="note">Đánh gần mép thì bàn tự nới ra.</p>
+        <label class="size" hidden>Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label></fieldset>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
         <label><input type="radio" name="rule" value="free"><span>Tự do</span></label>
         <p class="note">Chặn hai đầu: năm quân bị đối thủ chặn cả hai đầu thì không thắng. Mép bàn không tính là chặn.</p></fieldset>
-      <fieldset><legend>Thời gian mỗi nước</legend>
-        <label><input type="radio" name="timer" value="30"><span>30 giây</span></label>
-        <label><input type="radio" name="timer" value="60" checked><span>60 giây</span></label>
-        <label><input type="radio" name="timer" value="0"><span>Không giới hạn</span></label></fieldset>
+      <fieldset><legend>Tính giờ</legend>
+        <label><input type="radio" name="pace" value="move" checked><span>Mỗi nước</span></label>
+        <label><input type="radio" name="pace" value="total"><span>Tổng cả ván</span></label>
+        <label><input type="radio" name="pace" value="none"><span>Không giới hạn</span></label>
+        <div class="step" id="step-move"><button type="button" data-by="-1" aria-label="Giảm số giây">−</button><input type="number" inputmode="numeric" name="move" min="5" max="600" value="60" aria-label="Số giây"><button type="button" data-by="1" aria-label="Tăng số giây">+</button><b>giây</b></div>
+        <div class="step" id="step-total" hidden><button type="button" data-by="-1" aria-label="Giảm số phút">−</button><input type="number" inputmode="numeric" name="total" min="1" max="120" value="10" aria-label="Số phút"><button type="button" data-by="1" aria-label="Tăng số phút">+</button><b>phút</b></div>
+        <p class="note" id="pace-note"></p></fieldset>
       <label class="check"><input type="checkbox" name="private"> Phòng riêng, chỉ vào bằng mã hoặc link</label>
       </details>
       <div class="dlg-actions"><button class="btn quiet" value="" formnovalidate>Hủy</button><button class="btn solid" value="ok">Tạo phòng</button></div>
@@ -222,7 +241,11 @@
         <label><input type="radio" name="side" value="X" checked><span>X, đi trước</span></label>
         <label><input type="radio" name="side" value="O"><span>O, đi sau</span></label>
         <label><input type="radio" name="side" value="random"><span>Oẳn tù tì</span></label></fieldset>
-      <label class="size">Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label>
+      <fieldset class="area"><legend>Bàn cờ</legend>
+        <label><input type="radio" name="area" value="endless" checked><span>Vô hạn</span></label>
+        <label><input type="radio" name="area" value="fixed"><span>Chọn cỡ</span></label>
+        <p class="note">Đánh gần mép thì bàn tự nới ra.</p>
+        <label class="size" hidden>Cỡ bàn cờ <output>15 × 15</output><input type="range" name="size" min="10" max="100" value="15"></label></fieldset>
       <fieldset><legend>Luật thắng</legend>
         <label><input type="radio" name="rule" value="block2" checked><span>Chặn hai đầu</span></label>
         <label><input type="radio" name="rule" value="free"><span>Tự do</span></label></fieldset>

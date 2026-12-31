@@ -1,9 +1,11 @@
 // Trạng thái phòng chơi và giao thức WebSocket. Server là nơi quyết định mọi nước đi hợp lệ.
 import { randomBytes, randomInt } from 'node:crypto';
-import { findWin, MIN_SIZE, MAX_SIZE } from '../public/shared/rules.js';
+import { findWin, growth, MIN_SIZE, MAX_SIZE, START_SIZE } from '../public/shared/rules.js';
 
 const LEVELS = ['easy', 'medium', 'hard'];
-const TIMERS = [0, 30, 60];
+// Giờ tính bằng giây: mỗi nước, hoặc tổng cho cả ván của mỗi người (kiểu cờ vua)
+const MOVE_TIME = [5, 600];
+const TOTAL_TIME = [60, 7200];
 // duel: hai người. king: thắng ở lại, thua xuống cuối hàng. round: lần lượt ai cũng gặp ai. cup: loại trực tiếp.
 const MODES = ['duel', 'king', 'round', 'cup'];
 const EMOTES = 6; // Số cảm xúc có sẵn ở giao diện
@@ -14,6 +16,7 @@ const TOSS_SECONDS = 10; // Thời gian ra kéo búa bao
 const TOSS_ROUNDS = 3; // Hòa từng này lần liền thì bốc thăm
 const MAX_PLAYERS = 20;
 const MAX_BOARDS = MAX_PLAYERS / 2;
+const MAX_BENCH = MAX_PLAYERS - 2;
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const BOT_ID = 'bot';
 
@@ -25,6 +28,8 @@ function shuffle(list) {
   }
   return a;
 }
+
+const within = (v, [min, max], otherwise) => (Number.isInteger(v) && v >= min && v <= max ? v : otherwise);
 
 const cleanText = (v, max) =>
   (typeof v === 'string' ? v : '').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
@@ -183,16 +188,19 @@ export class Hub {
       phase: tour ? 'open' : 'running', // open: gom người, running: đang đấu, done: đã xong
       host: user.id, podium: null, bracket: null, third: null, h2h: new Map(),
       guesses: new Map(), fans: new Map(),
-      size: Number.isInteger(m.size) && m.size >= MIN_SIZE && m.size <= MAX_SIZE ? m.size : 15,
+      endless: m.endless === true, // Bàn tự nở ra khi đánh gần mép; size khi đó là cỡ hiện tại
+      size: m.endless === true ? START_SIZE : within(m.size, [MIN_SIZE, MAX_SIZE], 15), origin: [0, 0],
       block2: m.block2 !== false,
-      timer: !bot && TIMERS.includes(m.timer) ? m.timer : 0,
+      total: !bot && m.total === true, // true: timer là tổng giờ của mỗi người, false: giờ của từng nước
+      timer: bot ? 0 : within(m.timer, m.total === true ? TOTAL_TIME : MOVE_TIME, 0),
       private: m.private === true,
       members: new Set(), seats: [null, null], chat: [],
       status: 'waiting', turn: 0, moves: [], board: null, ver: 0,
-      result: null, undo: null, toss: null, paused: null, pauses: [0, 0], votes: new Set(), clock: null, deadline: 0,
+      result: null, undo: null, toss: null, paused: null, pauses: [0, 0], votes: new Set(), clock: null, deadline: 0, bank: null,
       // Chỉ dùng cho phòng xoay vòng: queue là thứ tự ưu tiên của mọi người đang tham gia,
       // games là các ván đang chạy, mỗi ván có seats, moves, turn... riêng như một phòng hai người
-      boards: Number.isInteger(m.boards) && m.boards >= 1 && m.boards <= MAX_BOARDS ? m.boards : 1,
+      boards: within(m.boards, [1, MAX_BOARDS], 1),
+      bench: within(m.bench, [0, MAX_BENCH], 0), // Luôn chừa ít nhất từng này người ngồi chờ
       table: [], queue: [], meets: new Map(), opened: new Map(), games: [],
     };
     this.rooms.set(code, room);
@@ -209,7 +217,7 @@ export class Hub {
       const seated = r.seats.filter(Boolean);
       if (seated.length === 1 && this.online(r, seated[0].id)) return this.join(user, r.code, false);
     }
-    this.create(user, { size: 15, block2: true, timer: 60 });
+    this.create(user, { endless: true, block2: true, timer: 60 });
   }
 
   join(user, code, watch) {
@@ -522,7 +530,7 @@ export class Hub {
     }
     const online = room.queue.filter((id) => this.online(room, id));
     // Kiểu thắng ở lại luôn chừa ít nhất một người chờ, nếu không thì hai người cứ gặp lại nhau
-    const spare = room.mode === 'king' ? 1 : 0;
+    const spare = Math.max(room.bench, room.mode === 'king' ? 1 : 0);
     const limit = Math.min(room.boards, Math.max(1, (online.length - spare) >> 1));
     while (room.games.length < limit) {
       const pair = this.pick(room, online.filter((id) => !this.gameOf(room, id)), online);
@@ -555,7 +563,7 @@ export class Hub {
       if (user) user.viewNo = no;
     });
     const game = {
-      room, no, match, size: room.size, block2: room.block2, timer: room.timer, bot: null, mode: room.mode,
+      room, no, match, endless: room.endless, size: room.size, origin: [0, 0], block2: room.block2, timer: room.timer, total: room.total, bot: null, mode: room.mode,
       seats: sides.map((row) => ({ id: row.id, name: row.name, score: this.score(room, row) })),
       ver: 0, votes: new Set(), clock: null, next: null, nextAt: 0,
     };
@@ -690,9 +698,11 @@ export class Hub {
   // ---------- ván đấu ----------
 
   start(room, toss = false) {
+    if (room.endless) Object.assign(room, { size: START_SIZE, origin: [0, 0] });
     Object.assign(room, {
       status: 'playing', turn: 0, moves: [], board: new Uint8Array(room.size ** 2),
       result: null, undo: null, toss: null, paused: null, pauses: [0, 0], deadline: 0, ver: room.ver + 1,
+      bank: room.total && room.timer ? [0, 0].map(() => room.timer * this.timeUnit) : null,
     });
     room.votes.clear();
     room.guesses = new Map();
@@ -706,7 +716,12 @@ export class Hub {
     this.arm(room);
   }
 
-  arm(room, ms = room.timer * this.timeUnit) {
+  // Tính theo tổng giờ: ghi lại phần còn lại của người đang tới lượt
+  spend(room) {
+    if (room.bank && room.deadline) room.bank[room.turn] = Math.max(0, room.deadline - Date.now());
+  }
+
+  arm(room, ms = room.bank ? room.bank[room.turn] : room.timer * this.timeUnit) {
     clearTimeout(room.clock);
     room.deadline = 0;
     if (!room.timer || room.status !== 'playing') return;
@@ -721,6 +736,7 @@ export class Hub {
     if (room.status !== 'playing' || room.toss || room.paused || (!room.bot && room.pauses[seat] >= PAUSES)) return;
     const left = room.deadline ? Math.max(0, room.deadline - Date.now()) : null;
     const ms = PAUSE_SECONDS * this.timeUnit;
+    this.spend(room);
     clearTimeout(room.clock);
     Object.assign(room, { deadline: 0, undo: null, ver: room.ver + 1, paused: { by: seat, left, until: room.bot ? 0 : Date.now() + ms } });
     room.pauses[seat]++;
@@ -743,6 +759,7 @@ export class Hub {
   move(room, i) {
     if (room.status !== 'playing' || room.toss || room.paused || !Number.isInteger(i) || i < 0 || i >= room.board.length || room.board[i]) return;
     const side = room.turn;
+    this.spend(room);
     room.board[i] = side + 1;
     room.moves.push(i);
     room.ver++;
@@ -751,13 +768,27 @@ export class Hub {
     if (line) return this.finish(room, side, 'five', line);
     if (room.moves.length === room.board.length) return this.finish(room, -1, 'full');
     room.turn = 1 - side;
+    if (room.endless) this.grow(room);
     this.arm(room);
     this.sync(room);
     if (room.moves.length === 1) this.lobbyChanged();
   }
 
+  // Đổi sang bàn lớn hơn: các quân giữ nguyên vị trí với nhau, chỉ đánh số ô lại
+  grow(room) {
+    const g = growth(room.moves, room.size);
+    if (!g) return;
+    const [dx, dy] = g.shift, old = room.size;
+    room.moves = room.moves.map((i) => (Math.floor(i / old) + dy) * g.size + (i % old) + dx);
+    room.size = g.size;
+    room.origin = [room.origin[0] + dx, room.origin[1] + dy];
+    room.board = new Uint8Array(g.size ** 2);
+    room.moves.forEach((i, k) => { room.board[i] = (k & 1) + 1; });
+  }
+
   finish(room, winner, reason, line = null) {
     if (room.status !== 'playing') return;
+    this.spend(room);
     room.status = 'over';
     room.paused = null;
     room.toss = null;
@@ -801,6 +832,7 @@ export class Hub {
   }
 
   takeBack(room, seat) {
+    this.spend(room);
     do {
       room.board[room.moves.pop()] = 0;
       room.turn = room.moves.length & 1;
@@ -871,10 +903,11 @@ export class Hub {
       seats: [online.length ? { id: online[0], name: this.row(room, online[0]).name, score: this.score(room, this.row(room, online[0])) } : null, null],
     };
     const state = {
-      t: 'room', code: room.code, mode: room.mode, size: room.size, block2: room.block2, timer: room.timer, bot: room.bot, private: room.private,
+      t: 'room', code: room.code, mode: room.mode, endless: room.endless, size: g.size ?? room.size, origin: g.origin ?? [0, 0], block2: room.block2, timer: room.timer, total: room.total, bot: room.bot, private: room.private,
       status: g.status, turn: g.turn, moves: g.moves, ver: g.ver, result: g.result, undo: g.undo,
       votes: g.seats.map((s) => !!s && g.votes.has(s.id)),
       left: g.paused ? g.paused.left : g.deadline ? Math.max(0, g.deadline - Date.now()) : null,
+      bank: g.bank?.map((ms, i) => (g.deadline && i === g.turn ? Math.max(0, g.deadline - Date.now()) : ms)) ?? null,
       paused: g.paused && { by: g.paused.by, left: g.paused.until ? Math.max(0, g.paused.until - Date.now()) : null },
       pausesLeft: g.pauses.map((n) => (room.bot ? null : PAUSES - n)),
       seats: g.seats.map((s) => s && { ...s, online: this.online(room, s.id) }),
@@ -895,6 +928,7 @@ export class Hub {
     });
     state.no = g.no ?? 0;
     state.boards = room.boards;
+    state.bench = room.bench;
     state.nextIn = g.nextAt ? Math.max(0, g.nextAt - Date.now()) : null;
     state.games = room.games.map((x) => ({ no: x.no, names: x.seats.map((s) => s.name), ids: x.seats.map((s) => s.id), status: x.status, winner: x.result?.winner ?? null }));
     state.waiting = online.filter((id) => !this.gameOf(room, id)).map((id) => this.row(room, id).name);
@@ -904,7 +938,7 @@ export class Hub {
 
   lobbyState() {
     const rooms = [...this.rooms.values()].filter((r) => !r.private).slice(-60).reverse().map((r) => ({
-      code: r.code, size: r.size, block2: r.block2, timer: r.timer, bot: r.bot, mode: r.mode, players: r.queue.length,
+      code: r.code, endless: r.endless, size: r.size, block2: r.block2, timer: r.timer, total: r.total, bot: r.bot, mode: r.mode, players: r.queue.length,
       status: r.mode === 'duel' ? r.status : r.games.length ? 'playing' : r.phase === 'done' ? 'over' : 'waiting', games: r.games.length,
       tour: r.tour, phase: r.phase, cap: r.cap,
       open: r.mode === 'duel' ? r.seats.includes(null) : r.queue.length < r.cap && (!r.tour || r.phase === 'open'),

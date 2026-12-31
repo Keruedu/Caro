@@ -9,11 +9,13 @@ Cờ caro online: chơi với người khác, đánh với máy, hoặc vào xem
 - **Nhiều người chơi:** ghép nhanh, tạo phòng công khai hoặc riêng tư, mời bằng link hay mã 5 ký tự.
 - **Khán giả:** xem trực tiếp mọi ván, chat, và vào thay khi có ghế trống. Link xem có dạng `/#MÃ-xem`.
 - **Đánh với máy:** ba mức dễ, vừa, khó.
-- **Phòng xoay vòng:** tối đa 20 người một phòng, nhiều bàn đánh cùng lúc, tự ghép ván kế tiếp và có bảng xếp hạng (thắng 3 điểm, hòa 1). *Thắng ở lại*: thua xuống cuối hàng chờ. *Vòng tròn*: lần lượt ai cũng gặp ai.
+- **Phòng xoay vòng:** tối đa 20 người một phòng, nhiều bàn đánh cùng lúc (chọn theo số bàn hoặc số người ngồi chờ: 8 người, chừa 2 thì đánh 3 bàn), tự ghép ván kế tiếp và có bảng xếp hạng (thắng 3 điểm, hòa 1). *Thắng ở lại*: thua xuống cuối hàng chờ. *Vòng tròn*: lần lượt ai cũng gặp ai.
 - **Giải đấu:** chọn 3 tới 20 người. Vòng tròn 1 hoặc 2 lượt, hay loại trực tiếp có nhánh đấu, tranh hạng ba và chung kết. Xong thì trao hạng nhất, nhì, ba.
 - **Cổ vũ:** thả cảm xúc trong ván, khán giả đoán ai thắng (khóa sau 10 nước).
 - **Bàn lớn:** kéo, phóng to bằng hai ngón hoặc nút, có bản đồ thu nhỏ từ 30 × 30.
-- Cỡ bàn tùy chọn từ 10 × 10 tới 100 × 100, phóng to và kéo được. Luật chặn hai đầu hoặc tự do, 30 hoặc 60 giây mỗi nước.
+- **Bàn vô hạn (mặc định):** bắt đầu 20 × 20, đánh gần mép thì tự nới ra, tối đa hiện 100 × 100 ô quanh các quân. Hoặc chọn cỡ cố định từ 10 × 10 tới 100 × 100.
+- Luật chặn hai đầu hoặc tự do.
+- **Đồng hồ:** giờ cho từng nước (5 tới 600 giây), tổng giờ cho cả ván của mỗi người (1 tới 120 phút), hoặc không giới hạn.
 - Oẳn tù tì trước ván đầu để chọn người đi trước, có 10 giây để ra; hòa ba lần thì bốc thăm. Các ván sau đổi bên. Giải đấu thì ai được đi trước ít hơn sẽ đi trước, ngang nhau mới oẳn tù tì.
 - Tạm dừng: đồng hồ đứng, bàn được che lại. Đánh với người thì mỗi người dừng được 2 lần một ván, mỗi lần tối đa 5 phút.
 - Xin đi lại, đầu hàng, ván mới (đổi bên), tính điểm, vào lại phòng khi rớt mạng trong 60 giây.
